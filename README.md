@@ -129,6 +129,38 @@ pnpm start session --workspace . --no-stream
 
 当前状态：核心机制学习与实现完成，验收收尾待补。2026-11-03已有273项离线测试通过；真实仓库三轮带工具记录/延迟测量和关键组合测试待补，生命周期事件由#26承接。#45/#46未关闭，提交/PR不代表整体验收完成，交付状态以对应Git记录为准。详情见[会话验收记录](docs/learning/session-cli.md)。
 
+### 跨会话长期记忆（Issue #17）
+
+启动已安装 pgvector 扩展的 PostgreSQL，设置 `AGENT_DATABASE_URL`，并准备
+`AGENT_EMBEDDING_MODEL` 指定的 Ollama 模型及对应的 `AGENT_EMBEDDING_DIMENSIONS`。
+会话启动时会初始化记忆表。
+
+```bash
+pnpm dev session --memory --no-stream --workspace .
+```
+
+下面的 Redis 和 Valkey 仅用作记忆文本示例。
+在第一个会话里输入 `/remember test-service 集成测试需要本地 Redis`，看到保存结果后用
+`/exit` 退出。用同一条命令重新打开会话，询问「集成测试前要启动哪些服务？」。
+命中的记忆用于当前轮的模型上下文。可用 `/update-memory test-service 改用本地 Valkey`
+更新，再用 `/forget test-service` 删除。重复保存同一 ID 会保留原记录。
+
+作用域由工作区的规范绝对路径决定。换一个工作区路径会获得独立的记忆范围。
+`/reset` 清空当前会话历史和计划，已保存的记忆可用 `/forget` 删除。
+默认会话无需配置记忆数据库，使用 `--memory` 时才启用以上功能。
+
+2026-11-28 本地验收使用 Node.js 26.12.1、PostgreSQL 17 / pgvector 和 Ollama 0.40.16。
+向量模型为 `embeddinggemma:latest`（768 维），回答模型为 `qwen3:8b`（8192
+上下文、非流式、关闭思考）。临时数据库启用后执行 `pnpm test`，476 项通过。
+独立 CLI 进程依次验证保存样例、召回 Redis 文本（约 2.0 秒）、更新后召回 Valkey 文本（约 3.1 秒）、
+另一工作区无命中、删除后无命中。默认最大余弦距离为 0.40，相关问题实测约
+0.339 和 0.350，两条无关问题约 0.707 和 0.765。该阈值以本次样例为基线。
+
+可用 `session --auto-memory` 开启自动写入实验。普通对话成功结束后，
+「本仓库以后统一使用 pnpm。」会保存为仓库长期约定。「这次先用 pnpm」只服务于当前对话。
+匹配的原句按内容去重，终端显示记录 ID，可用原有更新和删除命令管理。
+约定发生变化时，可用已显示的 ID 显式更新。自动写入使用固定句式匹配。
+
 ## 检查
 
 ESLint 使用 JavaScript 与 TypeScript recommended 规则，并要求所有 `if/else`、`for`、`while` 等控制语句使用大括号（单行也不例外）、严格相等、禁止 `var`、优先 `const`、对象简写及禁止基本类型包装对象。缩进、引号、换行等格式由 Prettier 统一处理。
@@ -312,8 +344,10 @@ RAG 问答先对 RRF 前 20 个候选重排，选取前 5 个再构建证据。
 返回 insufficient_evidence。模型也可报告证据不足。
 回答只有在引用编号校验通过时才作为 answered 返回，输出包含引用来源和估算输入量。
 未知或缺失引用返回 invalid_citations，进程退出码为 1，原始生成正文不输出。
-引用编号有效性与事实支持程度分别评估。输出的 reranking 列出路径、行号、标题、
-重排前后名次、覆盖率和匹配词，可直接比较。此基线使用词项覆盖，未使用语义重排模型。
+引用编号有效性与事实支持程度分别评估。默认输出可直接阅读的回答和引用位置。
+用 `--explain` 查看重排入选片段的原文预览、名次变化和匹配词，以及融合候选的两路名次、RRF 分数和重排名次。
+分析信息写到 stderr。用 `--json` 可在 stdout 获取原有单行 JSON，包含 `reranking`，适合评测脚本使用。
+此基线采用词项覆盖重排。
 使用现有启发式 token 估算，输出预留参与预算计算，当前未作为模型生成硬上限。
 
 ### RAG 交付记录
