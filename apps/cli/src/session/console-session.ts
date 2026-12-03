@@ -7,7 +7,11 @@ import {
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { EAgentStatus, ContextError, ModelError } from '@ts-code-agent/core';
-import { AgentSession, ESessionState } from './agent-session.js';
+import {
+  AgentSession,
+  EMemoryOperation,
+  ESessionState,
+} from './agent-session.js';
 
 export enum ESessionCommand {
   EXIT = '/exit',
@@ -202,6 +206,39 @@ export class ConsoleSession {
         prompt();
       }
     };
+    const executeMemory = async (operation: EMemoryOperation, args: string) => {
+      const id = args.split(/\s+/, 1)[0] ?? '';
+      const text = args.slice(id.length).trim();
+      const deleting = operation === EMemoryOperation.DELETE;
+      try {
+        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id) || (deleting ? text : !text)) {
+          error.write(
+            `用法：${operation} <ID>${deleting ? '' : ' <内容>'}，ID 使用 1 到 64 位字母、数字、下划线或连字符。\n`,
+          );
+          return;
+        }
+        const changed = await this.session.manageMemory(operation, id, text);
+        if (!closing) {
+          const message =
+            operation === EMemoryOperation.SAVE
+              ? '记录已存在或已保存。'
+              : changed
+                ? deleting
+                  ? '记忆已删除。'
+                  : '记忆已更新。'
+                : '当前仓库没有此 ID 的记忆。';
+          output.write(`${message}\n`);
+        }
+      } catch (cause) {
+        if (!closing) {
+          const message =
+            cause instanceof Error ? cause.message : '发生未知错误。';
+          error.write(`记忆操作失败：${message}\n`);
+        }
+      } finally {
+        prompt();
+      }
+    };
     const discardDraft = () => {
       inputLines = [];
       inputMode = EInputMode.SINGLE_LINE;
@@ -257,6 +294,17 @@ export class ConsoleSession {
         return;
       }
       const commandName = command.split(/\s+/, 1)[0];
+      if (
+        commandName === EMemoryOperation.SAVE ||
+        commandName === EMemoryOperation.UPDATE ||
+        commandName === EMemoryOperation.DELETE
+      ) {
+        pending = executeMemory(
+          commandName,
+          command.slice(commandName.length).trim(),
+        );
+        return;
+      }
       if (commandName === ESessionCommand.PLAN) {
         const goal = command.slice(ESessionCommand.PLAN.length).trim();
         if (!goal) {

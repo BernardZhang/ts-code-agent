@@ -1,4 +1,4 @@
-import { ragQuery } from './commands/rag-query.js';
+import { ragQuery, type RagQueryOptions } from './commands/rag-query.js';
 import { loadEnv } from './load-env.js';
 import {
   hybridSearchDemo,
@@ -51,6 +51,8 @@ configure(
     .command('session')
     .description('交互式多轮只读仓库会话')
     .option('--trace', '保存脱敏运行追踪到工作区 .agent/traces', false)
+    .option('--memory', '启用当前工作区的跨会话记忆', false)
+    .option('--auto-memory', '启用长期记忆并自动保存明确的仓库长期约定', false)
     .option('--workspace <directory>', '只读工具工作区，默认当前目录')
     .option('--no-stream', '关闭流式输出，使用完整响应'),
 ).action(
@@ -59,13 +61,22 @@ configure(
       workspace?: string;
       stream: boolean;
       trace: boolean;
+      memory: boolean;
+      autoMemory: boolean;
     },
   ) => {
     const config = readConfig(options);
     // 会话自己区分“取消本轮”和“退出”；不能同时触发单次命令的取消器。
     process.removeListener('SIGINT', cancel);
     try {
-      await session(config, options.workspace, options.stream, options.trace);
+      await session(
+        config,
+        options.workspace,
+        options.stream,
+        options.trace,
+        options.memory,
+        options.autoMemory,
+      );
     } finally {
       process.once('SIGINT', cancel);
     }
@@ -292,6 +303,9 @@ configure(
     .command('rag-query')
     .description('检索资料，构建预算内证据并生成带引用的回答')
     .argument('<question>', '问题')
+    .option('--explain', '在 stderr 展示融合候选、原文预览和重排结果')
+    .option('--rewrite-query', '先用模型提炼检索词和短语')
+    .option('--json', '在 stdout 输出单行 JSON')
     .requiredOption('--corpus-id <id>', '资料集标识')
     .option('--keywords <terms...>', '显式关键词')
     .option('--source-path <path>', '精确来源路径过滤')
@@ -302,7 +316,7 @@ configure(
   async (
     question: string,
     options: ConfigOptions &
-      HybridSearchDemoOptions & {
+      RagQueryOptions & {
         embeddingModel?: string;
         embeddingDimensions?: string;
       },

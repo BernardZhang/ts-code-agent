@@ -7,13 +7,19 @@ import {
   ETaskStepStatus,
   ModelError,
   ModelErrorCode,
+  RetrievalMemory,
   ToolExecutor,
+  type MemoryStore,
   ToolRegistry,
   type ModelProvider,
   type ModelResult,
 } from '@ts-code-agent/core';
 import { generateTaskPlan } from '../commands/plan-demo.js';
-import { AgentSession, ESessionState } from './agent-session.js';
+import {
+  AgentSession,
+  EMemoryOperation,
+  ESessionState,
+} from './agent-session.js';
 import { ConsoleSession, ESessionCommand } from './console-session.js';
 
 import {
@@ -27,6 +33,8 @@ function setup(
   maxSteps = 3,
   stream?: ModelProvider['stream'],
   planning = false,
+  memory?: RetrievalMemory,
+  reportAutoMemory?: (id: string | undefined) => void,
 ) {
   const input = new PassThrough();
   const output = new PassThrough();
@@ -54,6 +62,8 @@ function setup(
     {
       request: { model: 'console-test' },
       systemPrompt: '规则',
+      ...(memory ? { memory } : {}),
+      ...(reportAutoMemory ? { reportAutoMemory } : {}),
       maxSteps,
       ...(planning
         ? {
@@ -88,6 +98,97 @@ function setup(
 }
 
 describe('ConsoleSession', () => {
+  it('显式记忆命令与跨会话召回共用仓库作用域，召回不进入历史', async () => {
+    const store = {
+      save: vi.fn<MemoryStore['save']>(),
+      update: vi.fn<MemoryStore['update']>().mockResolvedValue(true),
+      delete: vi.fn<MemoryStore['delete']>().mockResolvedValue(true),
+      search: vi.fn<MemoryStore['search']>().mockResolvedValue([]),
+    };
+    const embedding = {
+      embed: async () => ({ model: 'embed', embeddings: [[1, 0]] }),
+    };
+    const createMemory = () =>
+      new RetrievalMemory(store, embedding, 'embed', 'repo-a');
+    const writer = setup(false, 3, undefined, false, createMemory());
+    writer.input.write(`${EMemoryOperation.SAVE} redis 集成测试需要 Redis\n`);
+    await vi.waitFor(() => expect(writer.stdout()).toContain('已保存'));
+    expect(writer.generate).not.toHaveBeenCalled();
+    expect(writer.session.history).toHaveLength(1);
+    const record = store.save.mock.calls[0]?.[0];
+    expect(record).toMatchObject({ scopeId: 'repo-a', id: 'redis' });
+    writer.input.write(`${ESessionCommand.EXIT}\n`);
+    await writer.done;
+
+    store.search.mockResolvedValueOnce([
+      { scopeId: 'repo-a', id: 'redis', text: record?.text ?? '', distance: 0 },
+    ]);
+    const reader = setup(false, 3, undefined, false, createMemory());
+    reader.generate.mockResolvedValue(answer('明白'));
+    reader.input.write('运行集成测试需要什么？\n');
+    await vi.waitFor(() => expect(reader.stdout()).toContain('明白'));
+    expect(store.search).toHaveBeenCalledWith(
+      expect.objectContaining({ scopeId: 'repo-a' }),
+    );
+    expect(reader.generate.mock.calls[0]?.[0].messages[0]?.content).toContain(
+      '集成测试需要 Redis',
+    );
+    expect(reader.session.history[0]?.content).toBe('规则');
+    reader.input.write(`${EMemoryOperation.UPDATE} redis 改用 Valkey\n`);
+    await vi.waitFor(() => expect(reader.stdout()).toContain('记忆已更新'));
+    expect(store.update).toHaveBeenCalledWith(
+      expect.objectContaining({ scopeId: 'repo-a', text: '改用 Valkey' }),
+      expect.any(AbortSignal),
+    );
+    reader.input.write(`${EMemoryOperation.DELETE} redis\n`);
+    await vi.waitFor(() => expect(reader.stdout()).toContain('记忆已删除'));
+    expect(store.delete).toHaveBeenCalledWith(
+      { scopeId: 'repo-a', id: 'redis' },
+      expect.any(AbortSignal),
+    );
+    reader.input.write(`${ESessionCommand.EXIT}\n`);
+    await reader.done;
+  });
+
+  it('自动记忆只保存成功对话中的明确长期约定', async () => {
+    const store = {
+      save: vi.fn<MemoryStore['save']>(),
+      update: vi.fn<MemoryStore['update']>(),
+      delete: vi.fn<MemoryStore['delete']>(),
+      search: vi.fn<MemoryStore['search']>().mockResolvedValue([]),
+    };
+    const embedding = {
+      embed: async () => ({ model: 'embed', embeddings: [[1, 0]] }),
+    };
+    const memory = new RetrievalMemory(store, embedding, 'embed', 'repo-a');
+    const report = vi.fn();
+    const s = setup(false, 3, undefined, false, memory, report);
+    s.generate
+      .mockResolvedValueOnce(answer('这次用 pnpm'))
+      .mockRejectedValueOnce(new Error('模型不可用'))
+      .mockResolvedValueOnce(answer('收到长期约定'));
+    s.input.write('本仓库这次用 pnpm。\n');
+    await vi.waitFor(() => expect(s.stdout()).toContain('这次用 pnpm'));
+    expect(store.save).not.toHaveBeenCalled();
+    const convention = '本仓库以后统一使用 pnpm。';
+    s.input.write(convention + '\n');
+    await vi.waitFor(() => expect(s.stderr()).toContain('模型不可用'));
+    expect(store.save).not.toHaveBeenCalled();
+    s.input.write(convention + '\n');
+    await vi.waitFor(() => expect(s.stdout()).toContain('收到长期约定'));
+    expect(store.save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        scopeId: 'repo-a',
+        id: expect.stringMatching(/^auto-/),
+        text: convention,
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(report).toHaveBeenCalledWith(store.save.mock.calls[0]?.[0].id);
+    s.input.write(`${ESessionCommand.EXIT}\n`);
+    await s.done;
+  });
+
   it('纯计算可以显式报告结果，无需仓库工具证据', async () => {
     const s = setup(false, 3, undefined, true);
     s.generate

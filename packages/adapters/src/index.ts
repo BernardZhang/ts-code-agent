@@ -22,3 +22,7 @@ export {
   type PostgresVectorStoreOptions,
 } from './postgres/vector-store.js';
 export { readTextFile } from './documents/read-text-file.js';
+export {
+  PostgresMemoryStore,
+  type PostgresMemoryStoreOptions,
+} from './postgres/memory-store.js';

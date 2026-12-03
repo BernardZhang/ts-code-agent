@@ -1,12 +1,18 @@
+import { createHash } from 'node:crypto';
+import { readDatabaseUrl } from '../database-config.js';
+import { readEmbeddingConfig } from '../embedding-config.js';
 import { join } from 'node:path';
 import { createSessionTracing } from '../session/session-trace.js';
 import {
   OllamaProvider,
+  OllamaEmbeddingProvider,
+  PostgresMemoryStore,
   estimateMessageTokens,
   estimateToolDefinitionTokens,
 } from '@ts-code-agent/adapters';
 import {
   AgentRunner,
+  RetrievalMemory,
   ContextManager,
   ToolExecutor,
   ToolRegistry,
@@ -15,7 +21,7 @@ import {
 } from '@ts-code-agent/core';
 import { generateTaskPlan } from './plan-demo.js';
 import type { Config } from '../config.js';
-import { AgentSession } from '../session/agent-session.js';
+import { AgentSession, EMemoryOperation } from '../session/agent-session.js';
 import { updatePlanToolDescription } from '../session/update-plan-tool.js';
 import { ConsoleSession } from '../session/console-session.js';
 import { realpath, stat } from 'node:fs/promises';
@@ -36,6 +42,8 @@ export async function session(
   workspace = process.cwd(),
   stream = true,
   trace = false,
+  enableMemory = false,
+  autoMemory = false,
 ): Promise<void> {
   let rootPath: string;
   try {
@@ -54,6 +62,34 @@ export async function session(
     baseUrl: config.baseUrl,
     timeoutMs: config.timeoutMs,
   });
+  let memory: RetrievalMemory | undefined;
+  if (enableMemory || autoMemory) {
+    const connectionString = readDatabaseUrl();
+    const embedding = readEmbeddingConfig({
+      baseUrl: config.baseUrl,
+      timeoutMs: String(config.timeoutMs),
+    });
+    const store = new PostgresMemoryStore({
+      connectionString,
+      dimensions: embedding.dimensions,
+    });
+    try {
+      await store.initialize();
+    } catch (cause) {
+      throw new ModelError(
+        ModelErrorCode.VALIDATION,
+        '长期记忆初始化失败，请检查 PostgreSQL 连接、pgvector 扩展及建表权限。',
+        { cause },
+      );
+    }
+    const scopeId = createHash('sha256').update(rootPath).digest('hex');
+    memory = new RetrievalMemory(
+      store,
+      new OllamaEmbeddingProvider(embedding),
+      embedding.model,
+      scopeId,
+    );
+  }
   const registry = new ToolRegistry();
   registry.register(
     createListDirectoryTool({ rootPath, maxDepth: DIRECTORY_DEPTH }),
@@ -124,10 +160,35 @@ export async function session(
     planExecutionContextManager,
 
     stream,
+    ...(autoMemory
+      ? {
+          reportAutoMemory: (id: string | undefined) => {
+            const message = id
+              ? `长期约定已保存或已存在（${id}）。可用 ${EMemoryOperation.DELETE} ${id} 删除。`
+              : '自动保存长期约定失败。本轮对话已保留。';
+            process.stderr.write(`${message}\n`);
+          },
+        }
+      : {}),
+    ...(memory === undefined
+      ? {}
+      : {
+          memory,
+          onMemoryRecallError: () => {
+            process.stderr.write(
+              '长期记忆召回失败，本轮继续使用会话上下文。\n',
+            );
+          },
+        }),
   });
   process.stderr.write(
     '只读仓库会话：/plan <目标> 生成并执行计划；/multiline 输入多行，/send 提交，/cancel 放弃草稿；/reset 清空历史和计划，/exit 退出。运行时 Ctrl+C 取消本轮，空闲时退出。\n上下文采用启发式 token 估算；历史仅保存在当前进程内。\n',
   );
+  if (memory) {
+    process.stderr.write(
+      `长期记忆已启用：${EMemoryOperation.SAVE} <ID> <内容>；${EMemoryOperation.UPDATE} <ID> <内容>；${EMemoryOperation.DELETE} <ID>。\n`,
+    );
+  }
   try {
     await new ConsoleSession(agentSession).run();
   } finally {

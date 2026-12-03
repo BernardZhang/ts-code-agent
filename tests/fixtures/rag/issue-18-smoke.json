@@ -1,0 +1,448 @@
+{
+  "corpusId": "issue-18-smoke",
+  "sourcePath": "README.md",
+  "sourceSha256": "1580b7eb78290b26fa649f42f491a5770fd934ee7cd61a5fe71478a4e02f6ee3",
+  "samples": [
+    {
+      "id": "01",
+      "category": "direct",
+      "question": "执行 /reset 会删除已保存的长期记忆吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "只清空会话历史和计划。长期记忆可用 /forget 删除。",
+      "referenceRanges": [
+        {
+          "startLine": 148,
+          "endLine": 150
+        }
+      ]
+    },
+    {
+      "id": "02",
+      "category": "direct",
+      "question": "怎么开启交互式会话的非流式输出？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "为 session 加 --no-stream，等待完整回答再显示。",
+      "referenceRanges": [
+        {
+          "startLine": 108,
+          "endLine": 116
+        }
+      ]
+    },
+    {
+      "id": "03",
+      "category": "direct",
+      "question": "启用 session 的长期记忆需要哪个 CLI 参数？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "使用 --memory。",
+      "referenceRanges": [
+        {
+          "startLine": 138,
+          "endLine": 140
+        },
+        {
+          "startLine": 148,
+          "endLine": 150
+        }
+      ]
+    },
+    {
+      "id": "04",
+      "category": "direct",
+      "question": "已有一条 test-service 记忆，怎样更新它的内容？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "用 /update-memory test-service <新内容>。",
+      "referenceRanges": [
+        {
+          "startLine": 143,
+          "endLine": 146
+        }
+      ]
+    },
+    {
+      "id": "05",
+      "category": "direct",
+      "question": "AGENT_EMBEDDING_DIMENSIONS 用来配置什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "配置 Embedding 模型的预期向量维度。",
+      "referenceRanges": [
+        {
+          "startLine": 249,
+          "endLine": 253
+        },
+        {
+          "startLine": 336,
+          "endLine": 338
+        }
+      ]
+    },
+    {
+      "id": "06",
+      "category": "direct",
+      "question": "vector-init 做什么，需要什么数据库权限？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "显式初始化扩展和专用表，需要建表和扩展权限。",
+      "referenceRanges": [
+        {
+          "startLine": 283,
+          "endLine": 286
+        }
+      ]
+    },
+    {
+      "id": "07",
+      "category": "direct",
+      "question": "hybrid-search 的两路候选上限和 RRF 平滑常数各是多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "每路最多 50 个候选，RRF 平滑常数为 60。",
+      "referenceRanges": [
+        {
+          "startLine": 314,
+          "endLine": 317
+        }
+      ]
+    },
+    {
+      "id": "08",
+      "category": "direct",
+      "question": "rag-query 会重排多少个融合候选，再留下多少个构建证据？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "对 RRF 前 20 个重排，取前 5 个构建证据。",
+      "referenceRanges": [
+        {
+          "startLine": 340,
+          "endLine": 341
+        }
+      ]
+    },
+    {
+      "id": "09",
+      "category": "direct",
+      "question": "rag-query 需要把诊断与 JSON 分开重定向，各自走哪个输出流？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "--explain 写入 stderr，--json 把单行 JSON 写入 stdout。",
+      "referenceRanges": [
+        {
+          "startLine": 347,
+          "endLine": 351
+        }
+      ]
+    },
+    {
+      "id": "10",
+      "category": "direct",
+      "question": "agent-demo 最多请求模型几次？步数用尽时退出码是多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "最多 10 次，步数耗尽时退出码是 1。",
+      "referenceRanges": [
+        {
+          "startLine": 100,
+          "endLine": 100
+        }
+      ]
+    },
+    {
+      "id": "11",
+      "category": "direct",
+      "question": "tools-demo 的工具默认超时多久，--timeout-ms 控制哪种超时？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "工具默认 10 秒，CLI 的 --timeout-ms 控制模型 HTTP 请求超时。",
+      "referenceRanges": [
+        {
+          "startLine": 88,
+          "endLine": 88
+        }
+      ]
+    },
+    {
+      "id": "12",
+      "category": "direct",
+      "question": "trace-read 遇到追踪文件缺少终态或页脚会怎么退出？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "返回非零退出码。",
+      "referenceRanges": [
+        {
+          "startLine": 239,
+          "endLine": 243
+        }
+      ]
+    },
+    {
+      "id": "13",
+      "category": "paraphrase",
+      "question": "我按回车时上一条还没跑完，新输入会先替我排好等着吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "输入会被丢弃并提示，当前任务结束后需要重新输入。",
+      "referenceRanges": [
+        {
+          "startLine": 120,
+          "endLine": 124
+        }
+      ]
+    },
+    {
+      "id": "14",
+      "category": "paraphrase",
+      "question": "我粘贴一段带缩进和空行的文字，怎样完整发给会话？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "用 /multiline 进入多行输入，单独一行 /send 提交，空行和缩进会保留。",
+      "referenceRanges": [
+        {
+          "startLine": 121,
+          "endLine": 121
+        }
+      ]
+    },
+    {
+      "id": "15",
+      "category": "paraphrase",
+      "question": "关掉终端进程再重新打开，之前聊天的上下文还能接着用吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "当前对话历史只在进程内保存，退出后不恢复。",
+      "referenceRanges": [
+        {
+          "startLine": 126,
+          "endLine": 126
+        }
+      ]
+    },
+    {
+      "id": "16",
+      "category": "paraphrase",
+      "question": "同一个资料编号换成新版文档重新导入，老片段还会留着吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "同一资料集内的旧片段被替换。",
+      "referenceRanges": [
+        {
+          "startLine": 283,
+          "endLine": 286
+        }
+      ]
+    },
+    {
+      "id": "17",
+      "category": "paraphrase",
+      "question": "向量模型名字没变，但标签背后的权重换了，旧文档向量要重新做吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "应重建文档索引。",
+      "referenceRanges": [
+        {
+          "startLine": 288,
+          "endLine": 292
+        }
+      ]
+    },
+    {
+      "id": "18",
+      "category": "paraphrase",
+      "question": "搜索资料时，关键词的大小写或下划线会影响字面匹配吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "匹配区分大小写，下划线按普通字符处理。",
+      "referenceRanges": [
+        {
+          "startLine": 319,
+          "endLine": 323
+        }
+      ]
+    },
+    {
+      "id": "19",
+      "category": "paraphrase",
+      "question": "把取消信号发出去以后，一个不理会它的工具是不是立刻就停了？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "忽略 AbortSignal 的工具可能继续执行，已有副作用不会自动回滚。",
+      "referenceRanges": [
+        {
+          "startLine": 90,
+          "endLine": 90
+        }
+      ]
+    },
+    {
+      "id": "20",
+      "category": "paraphrase",
+      "question": "想临时换回答模型，但配置文件里已经填了另一个名字，最终听谁的？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "命令行 --model 优先于环境变量，其次才是 .env。",
+      "referenceRanges": [
+        {
+          "startLine": 44,
+          "endLine": 52
+        },
+        {
+          "startLine": 60,
+          "endLine": 64
+        }
+      ]
+    },
+    {
+      "id": "21",
+      "category": "paraphrase",
+      "question": "我想停止本机数据库，下回打开还要保留数据，说明书建议怎么做？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "执行 docker compose --env-file .env -f infra/compose.yaml stop，保留命名卷。",
+      "referenceRanges": [
+        {
+          "startLine": 300,
+          "endLine": 301
+        }
+      ]
+    },
+    {
+      "id": "22",
+      "category": "paraphrase",
+      "question": "如果回答声称有出处，但标了一个这轮不存在的来源编号，会发生什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "返回 invalid_citations，退出码为 1，原始生成正文不输出。",
+      "referenceRanges": [
+        {
+          "startLine": 343,
+          "endLine": 347
+        }
+      ]
+    },
+    {
+      "id": "23",
+      "category": "multi_evidence",
+      "question": "会话运行中按 Ctrl+C 会怎样？刚取消的这一轮会进历史吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "按 Ctrl+C 取消任务，收尾后可继续。被取消的轮次不入历史，之前成功历史保留。",
+      "referenceRanges": [
+        {
+          "startLine": 122,
+          "endLine": 124
+        },
+        {
+          "startLine": 126,
+          "endLine": 126
+        }
+      ]
+    },
+    {
+      "id": "24",
+      "category": "multi_evidence",
+      "question": "怎么打开会话追踪？如果队列满了，当前 Agent 会因为追踪失败而停掉吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "用 session --trace 开启。满队列会拒绝并统计丢弃，追踪失败不终止 Agent。",
+      "referenceRanges": [
+        {
+          "startLine": 239,
+          "endLine": 239
+        },
+        {
+          "startLine": 243,
+          "endLine": 243
+        }
+      ]
+    },
+    {
+      "id": "25",
+      "category": "multi_evidence",
+      "question": "我用普通对话自动保存仓库约定需要哪个选项？知道 ID 后怎么删除？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "用 session --auto-memory 开启实验，用 /forget <ID> 删除。",
+      "referenceRanges": [
+        {
+          "startLine": 145,
+          "endLine": 146
+        },
+        {
+          "startLine": 159,
+          "endLine": 162
+        }
+      ]
+    },
+    {
+      "id": "26",
+      "category": "multi_evidence",
+      "question": "RAG 问答用哪些规则给候选重排？答案引用一个不存在的编号时退出码是多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "按正文词项覆盖率、标题匹配数、原 RRF 排名重排，未知引用会退出 1。",
+      "referenceRanges": [
+        {
+          "startLine": 340,
+          "endLine": 341
+        },
+        {
+          "startLine": 345,
+          "endLine": 347
+        }
+      ]
+    },
+    {
+      "id": "27",
+      "category": "multi_evidence",
+      "question": "只读仓库会话默认注册哪些工具？读文件和搜索的默认上限分别有哪些？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "会话提供目录、文件、搜索、Git 状态工具；读取默认 64 KiB，搜索使用默认扫描预算，仓库工具说明列出 200 文件、10000 目录条目、16 MiB、100 个匹配。",
+      "referenceRanges": [
+        {
+          "startLine": 116,
+          "endLine": 118
+        },
+        {
+          "startLine": 227,
+          "endLine": 229
+        }
+      ]
+    },
+    {
+      "id": "28",
+      "category": "multi_evidence",
+      "question": "融合搜索中有关键字匹配的候选，为什么rerank中再次使用关键字检索呢？这两次的关键字检索有什么不同？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "融合搜索的关键字匹配是召回阶段，用问题向量并发检索后按字面子串命中的关键词数排序候选，再与向量召回通过 RRF 融合；rerank 是在 RRF 前 20 个候选上分词、去除常见问法词、合并显式关键词，并按正文词项覆盖率、标题匹配数和原排名排序。",
+      "referenceRanges": [
+        {
+          "startLine": 554,
+          "endLine": 560
+        },
+        {
+          "startLine": 600,
+          "endLine": 604
+        }
+      ]
+    },
+    {
+      "id": "29",
+      "category": "multi_evidence",
+      "question": "为什么不在融合搜索时的关键字匹配采用与rerank一样的切割和匹配方式？如果这样是不是就可以省去了rerank的步骤？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "融合搜索的关键字匹配负责小语料中的字面子串召回和排序候选；rerank 使用分词、去停用问法词与词项覆盖率，对 RRF 前 20 个候选排序并保留零匹配候选。即使复用切割规则，融合搜索仍需向量召回与 RRF，rerank 仍负责候选相关性重排，因此不能直接省去 rerank。",
+      "referenceRanges": [
+        {
+          "startLine": 554,
+          "endLine": 560
+        },
+        {
+          "startLine": 600,
+          "endLine": 604
+        }
+      ]
+    },
+    {
+      "id": "30",
+      "category": "unanswerable",
+      "question": "线上 PostgreSQL 的生产主机名和数据库连接池大小分别是多少？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "README 没有给出生产数据库主机名或连接池大小。",
+      "referenceRanges": []
+    },
+    {
+      "id": "31",
+      "category": "unanswerable",
+      "question": "自动长期记忆的分类模型在哪下载，训练集大小和分类 F1 是多少？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "当前 README 描述固定句式实验，没有分类模型、训练集或 F1 数据。",
+      "referenceRanges": []
+    },
+    {
+      "id": "32",
+      "category": "unanswerable",
+      "question": "跨 Windows 和 macOS 同步同一条长期记忆的官方命令是什么？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "README 没有提供跨操作系统同步命令。",
+      "referenceRanges": []
+    }
+  ]
+}

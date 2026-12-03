@@ -97,3 +97,21 @@ pnpm format:check 仅报告既有 .vscode/settings.json 格式问题。
 [PR #53](https://github.com/BernardZhang/ts-code-agent/pull/53)。
 该 PR 同时包含 414ac47 的 #13/#14 基础能力。#13–#16 的任务验收勾选及
 路线总表 #47 已同步，当前处于 PR 审阅状态。
+
+## Issue #18 自动回归对照
+
+在仓库根目录使用已入库的 `issue-18-smoke` 资料集，保持样本、索引和模型配置一致。
+
+```bash
+pnpm build
+pnpm rag:eval baseline
+pnpm rag:eval optimized --rewrite-query
+```
+
+默认使用 `qwen3:8b` 分别生成答案和评审，可用 `RAG_EVAL_MODEL` 覆盖，两次运行需使用同一个值。
+对照实验用 `--rewrite-query` 生成检索意图短语，供向量查询、关键词召回和重排使用，
+回答阶段仍使用原问题。显式指定 `--keywords` 时优先沿用手动词项。
+
+CSV 写入 `.agent/rag-reviews/`，每完成一条立即保存。状态不符和符合预期的拒答由程序判断，
+其余答案由模型对照参考答案与实际引用原文判断。AI 判定用于回归筛查，分歧样本需人工复核。
+记录中的查询耗时含查询改写和回答生成，不含评审模型请求。

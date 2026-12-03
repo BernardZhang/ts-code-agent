@@ -1,4 +1,3 @@
-import { Client } from 'pg';
 import { z } from 'zod';
 import type {
   IndexedDocument,
@@ -11,9 +10,10 @@ import type {
   VectorStore,
 } from '@ts-code-agent/core';
 
-const DEFAULT_TIMEOUT_MS = 10_000;
-const MAX_DIMENSIONS = 16_000;
-const VECTOR_FLOAT_MAX = 3.4028234663852886e38;
+import {
+  PostgresVectorConnection,
+  type PostgresVectorOptions,
+} from './vector-connection.js';
 
 const metadataSchema = z.object({
   chunkId: z.string(),
@@ -37,38 +37,13 @@ const keywordHitSchema = hitSchema.omit({ distance: true }).extend({
   matched_terms: z.number().int().positive(),
 });
 
-export interface PostgresVectorStoreOptions {
-  connectionString: string;
-  dimensions: number;
-  timeoutMs?: number;
-}
+export type PostgresVectorStoreOptions = PostgresVectorOptions;
 
 /** 小型学习语料采用精确余弦查询，每次操作使用独立且有超时的连接。 */
-export class PostgresVectorStore implements VectorStore, HybridSearchStore {
-  private readonly timeoutMs: number;
-
-  constructor(private readonly options: PostgresVectorStoreOptions) {
-    const url = new URL(options.connectionString);
-    if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
-      throw new TypeError('数据库地址必须使用 PostgreSQL 协议。');
-    }
-    if (
-      !Number.isSafeInteger(options.dimensions) ||
-      options.dimensions < 1 ||
-      options.dimensions > MAX_DIMENSIONS
-    ) {
-      throw new RangeError('向量维度必须为 1 到 16000 的整数。');
-    }
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    if (
-      !Number.isSafeInteger(this.timeoutMs) ||
-      this.timeoutMs < 1 ||
-      this.timeoutMs > 2_147_483_647
-    ) {
-      throw new RangeError('数据库超时必须为合法正整数毫秒数。');
-    }
-  }
-
+export class PostgresVectorStore
+  extends PostgresVectorConnection
+  implements VectorStore, HybridSearchStore
+{
   /** 显式初始化扩展和专用表，DDL 在单一事务内串行执行。 */
   async initialize(signal?: AbortSignal): Promise<void> {
     await this.withClient(signal, async (client) => {
@@ -304,52 +279,5 @@ export class PostgresVectorStore implements VectorStore, HybridSearchStore {
       clauses.push(`AND d.document_id=$${parameters.length}`);
     }
     return clauses.join(' ');
-  }
-
-  private validateVector(vector: readonly number[]): void {
-    if (
-      vector.length !== this.options.dimensions ||
-      vector.some(
-        (value) =>
-          !Number.isFinite(value) || Math.abs(value) > VECTOR_FLOAT_MAX,
-      ) ||
-      !vector.some((value) => Math.fround(value) !== 0)
-    ) {
-      throw new TypeError(
-        '向量必须维度匹配、分量为有限 float32，且不能为零向量。',
-      );
-    }
-  }
-
-  private async withClient<T>(
-    signal: AbortSignal | undefined,
-    operation: (client: Client) => Promise<T>,
-  ): Promise<T> {
-    signal?.throwIfAborted();
-    const client = new Client({
-      connectionString: this.options.connectionString,
-      connectionTimeoutMillis: this.timeoutMs,
-      statement_timeout: this.timeoutMs,
-      query_timeout: this.timeoutMs,
-    });
-    // 关闭本次专属连接会终止在途查询，未提交事务由服务器回滚。
-    const cancel = () => {
-      void client.end().catch(() => {});
-    };
-    signal?.addEventListener('abort', cancel, { once: true });
-    try {
-      signal?.throwIfAborted();
-      await client.connect();
-      signal?.throwIfAborted();
-      return await operation(client);
-    } catch (cause) {
-      signal?.throwIfAborted();
-      throw new Error('向量数据库操作失败，请检查连接、扩展、权限及表结构。', {
-        cause,
-      });
-    } finally {
-      signal?.removeEventListener('abort', cancel);
-      await client.end();
-    }
   }
 }

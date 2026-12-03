@@ -29,3 +29,6 @@ export * from './retrieval/evidence-context.js';
 export * from './retrieval/answer-citations.js';
 export * from './retrieval/grounded-answer.js';
 export * from './retrieval/rerank.js';
+
+export * from './memory/store.js';
+export * from './memory/retrieval.js';
