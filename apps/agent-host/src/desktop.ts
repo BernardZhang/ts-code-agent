@@ -1,0 +1,215 @@
+import { resolveWorkspace } from './workspace.js';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  protocol,
+  session,
+} from 'electron';
+import {
+  loadDesktopWorkspace,
+  saveDesktopWorkspace,
+} from './desktop-workspace.js';
+import { startDesktopHost } from './desktop-host-client.js';
+
+const SCHEME = 'agent-ui';
+const PAGE = SCHEME + '://workbench/';
+const CHANNEL = 'agent:task-request';
+const SELECT_WORKSPACE = 'agent:select-workspace';
+const assetPath = /^\/assets\/[a-zA-Z0-9_-]+\.(?:js|css)$/u;
+const taskReadPath =
+  /^\/tasks\/[a-z0-9][a-z0-9-]{0,79}(?:\/(?:diff|files|history(?:\/[a-z0-9][a-z0-9-]{0,79}\/diff)?))?$/u;
+const taskWritePath =
+  /^\/tasks\/[a-z0-9][a-z0-9-]{0,79}\/(?:review|approve|verify|revise|resume-delivery|withdraw-delivery)$/u;
+const webRoot = fileURLToPath(new URL('./web/', import.meta.url));
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: SCHEME, privileges: { standard: true, secure: true } },
+]);
+
+async function serveAsset(request: Request) {
+  const url = new URL(request.url);
+  if (
+    request.method !== 'GET' ||
+    url.hostname !== 'workbench' ||
+    (url.pathname !== '/' && !assetPath.test(url.pathname))
+  ) {
+    return new Response(null, { status: 404 });
+  }
+  const asset = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+  const type = asset.endsWith('.js')
+    ? 'text/javascript'
+    : asset.endsWith('.css')
+      ? 'text/css'
+      : 'text/html';
+  try {
+    const body = await readFile(join(webRoot, asset));
+    return new Response(new Uint8Array(body), {
+      headers: {
+        'Content-Type': type + '; charset=utf-8',
+        'Content-Security-Policy':
+          "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  } catch {
+    return new Response(null, { status: 404 });
+  }
+}
+
+async function launch() {
+  await app.whenReady();
+  const data = resolve(
+    process.env.AGENT_UI_STATE_DIR ?? join(app.getPath('userData'), 'state'),
+  );
+  await mkdir(data, { recursive: true, mode: 0o700 });
+  let workspace =
+    process.env.AGENT_UI_WORKSPACE ?? (await loadDesktopWorkspace(data));
+  const host = await startDesktopHost(join(data, 'host.db'), workspace);
+  let shuttingDown = false;
+  app.on('before-quit', (event) => {
+    if (shuttingDown) {
+      event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    shuttingDown = true;
+    ipcMain.removeHandler(CHANNEL);
+    ipcMain.removeHandler(SELECT_WORKSPACE);
+    void host.close().then(
+      () => app.exit(0),
+      () => app.exit(1),
+    );
+  });
+  try {
+    session.defaultSession.setPermissionRequestHandler(
+      (_contents, _permission, decide) => decide(false),
+    );
+    session.defaultSession.setPermissionCheckHandler(() => false);
+    protocol.handle(SCHEME, serveAsset);
+
+    const window = new BrowserWindow({
+      title: 'ts-code-agent · 任务工作台',
+      width: 1360,
+      height: 900,
+      minWidth: 720,
+      minHeight: 540,
+      webPreferences: {
+        preload: fileURLToPath(
+          new URL('./desktop-preload.cjs', import.meta.url),
+        ),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webviewTag: false,
+      },
+    });
+    window.webContents.on('will-navigate', (event) => event.preventDefault());
+    window.webContents.on('will-frame-navigate', (event) =>
+      event.preventDefault(),
+    );
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    function validateSender(event: Electron.IpcMainInvokeEvent) {
+      if (
+        event.sender !== window.webContents ||
+        !event.senderFrame ||
+        event.senderFrame !== event.sender.mainFrame ||
+        event.senderFrame.url !== PAGE
+      ) {
+        throw new Error('IPC sender rejected.');
+      }
+    }
+    let choosing = false;
+    ipcMain.handle(SELECT_WORKSPACE, async (event, forProject: unknown) => {
+      validateSender(event);
+      if (choosing) {
+        return null;
+      }
+      choosing = true;
+      try {
+        const selected = await dialog.showOpenDialog(window, {
+          title: forProject === true ? '选择项目文件夹' : '选择工作目录',
+          buttonLabel: '使用此目录',
+          properties: ['openDirectory'],
+          ...(workspace ? { defaultPath: workspace } : {}),
+        });
+        if (selected.canceled || selected.filePaths.length !== 1) {
+          return null;
+        }
+        const path = selected.filePaths[0];
+        if (!path) {
+          return null;
+        }
+        const target = await resolveWorkspace(path);
+        try {
+          await host.selectWorkspace(target.path, forProject === true);
+        } catch (cause) {
+          throw new Error('桌面 Host 无法切换工作目录。', { cause });
+        }
+        if (forProject === true) {
+          return target.path;
+        }
+        workspace = target.path;
+        try {
+          await saveDesktopWorkspace(data, target.path);
+        } catch (cause) {
+          throw new Error('已切换工作目录，但无法保存供下次启动使用。', {
+            cause,
+          });
+        }
+        return workspace;
+      } finally {
+        choosing = false;
+      }
+    });
+
+    ipcMain.handle(
+      CHANNEL,
+      async (event, path: unknown, method: unknown, body: unknown) => {
+        validateSender(event);
+        if (
+          typeof path !== 'string' ||
+          (method !== 'GET' && method !== 'POST') ||
+          (method === 'GET' &&
+            (body !== undefined ||
+              (path !== '/tasks' &&
+                path !== '/projects' &&
+                !/^\/projects\/[0-9a-f-]{36}\/files$/u.test(path) &&
+                path !== '/activity' &&
+                path !== '/models' &&
+                path !== '/workspace/files' &&
+                !taskReadPath.test(path)))) ||
+          (method === 'POST' &&
+            ((path !== '/tasks' &&
+              path !== '/projects' &&
+              path !== '/activity/cancel' &&
+              path !== '/workspace/preview' &&
+              !taskWritePath.test(path)) ||
+              typeof body !== 'string' ||
+              Buffer.byteLength(body) > 4096))
+        ) {
+          throw new Error('IPC request rejected.');
+        }
+        return host.request(
+          path,
+          method,
+          typeof body === 'string' ? body : undefined,
+        );
+      },
+    );
+    window.once('closed', () => app.quit());
+    await window.loadURL(PAGE);
+  } catch (error) {
+    await host.close();
+    throw error;
+  }
+}
+
+void launch().catch((error: unknown) => {
+  console.error(error);
+  app.exit(1);
+});

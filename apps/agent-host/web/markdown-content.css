@@ -1,0 +1,40 @@
+.markdown-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.studio
+  .markdown-content
+  :is(p, ul, ol, h1, h2, h3, h4, table, pre, blockquote) {
+  margin: 0 0 12px;
+}
+.markdown-content ul,
+.markdown-content ol {
+  padding-inline-start: 24px;
+}
+.markdown-content :is(pre, blockquote) {
+  padding: 8px 10px;
+  background: var(--studio-bg);
+  border-radius: 6px;
+}
+.markdown-content pre {
+  overflow: auto;
+}
+.markdown-content table {
+  border-collapse: collapse;
+}
+.markdown-content :is(th, td) {
+  padding: 4px 8px;
+  border: 1px solid var(--studio-line);
+}
+
+.markdown-content > :last-child {
+  margin-bottom: 0;
+}
+.markdown-content pre {
+  white-space: pre;
+}
+.markdown-content :not(pre) > code {
+  padding: 0.1em 0.3em;
+  background: var(--studio-bg);
+  border-radius: 4px;
+}

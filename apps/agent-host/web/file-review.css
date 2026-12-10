@@ -1,0 +1,203 @@
+.studio.with-file-review {
+  grid-template-columns: 210px minmax(320px, 0.85fr) minmax(490px, 1.35fr);
+}
+
+.file-review-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  background: var(--studio-paper);
+  border-left: 1px solid var(--studio-line);
+  z-index: 6;
+}
+
+.file-review-header,
+.file-review-path,
+.file-review-modes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.file-review-header {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--studio-line);
+}
+.file-review-panel button {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+.file-review-panel button:hover:not(:disabled),
+.file-review-panel button[aria-pressed='true'],
+.file-review-panel button[aria-current='true'] {
+  background: #ece8f0;
+}
+
+.file-review-body {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, 31%);
+}
+.file-review-viewer,
+.file-review-navigation {
+  min-width: 0;
+  overflow: auto;
+}
+.file-review-navigation {
+  border-left: 1px solid var(--studio-line);
+  padding: 4px;
+}
+.file-review-path {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--studio-paper);
+  border-bottom: 1px solid var(--studio-line);
+}
+.file-review-path > span,
+.workspace-tree-root {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-review-viewer > p,
+.file-review-all {
+  margin: 6px 12px;
+}
+.file-review-back {
+  display: none;
+}
+.file-preview-content > pre {
+  margin: 0;
+  max-height: 54vh;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.file-review-line {
+  display: grid;
+  grid-template-columns: 3em 3em minmax(max-content, 1fr);
+  gap: 4px;
+  min-height: 1.65em;
+}
+.file-review-line > span {
+  padding-right: 4px;
+  text-align: right;
+  color: var(--studio-muted);
+  user-select: none;
+}
+.file-review-line.add {
+  background: #e4f2e9;
+}
+.file-review-line.del {
+  background: #f8e7e4;
+}
+.file-review-line.hunk {
+  background: #eeebf5;
+}
+.file-review-controls.review-area {
+  padding: 10px;
+  width: 100%;
+}
+.file-review-controls.review-area .layout {
+  display: block;
+}
+.file-review-controls .rail {
+  display: grid;
+  gap: 8px;
+}
+.file-review-controls .tabs {
+  margin: 0 0 8px;
+}
+.file-review-navigation .workspace-tree-list {
+  max-height: none;
+}
+.file-review-navigation .workspace-tree-heading {
+  justify-content: space-between;
+  padding-left: 5px;
+}
+.file-review-navigation .workspace-tree-entry {
+  padding: 1px 5px;
+}
+.file-review-navigation [data-change] {
+  margin-left: auto;
+  flex: none;
+  font-size: 10px;
+  color: #5d467f;
+}
+.file-review-navigation [data-change='add'] {
+  color: #236247;
+}
+.file-review-navigation [data-change='delete'] {
+  color: #963e32;
+}
+
+@media (max-width: 1120px) {
+  .studio.with-file-review {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .file-review-panel {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(100%, 680px);
+    box-shadow: -8px 0 30px #25203329;
+  }
+}
+@media (max-width: 780px) {
+  .file-review-panel {
+    width: 100%;
+  }
+  .file-review-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .file-review-panel[data-viewer='false'] .file-review-viewer,
+  .file-review-panel[data-viewer='true'] .file-review-navigation {
+    display: none;
+  }
+  .file-review-back {
+    display: inline-block;
+  }
+}
+
+@media (max-width: 680px) {
+  .studio.with-file-review {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.file-review-body[data-preview='false'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.file-review-body[data-preview='false'] .file-review-navigation {
+  border-left: 0;
+}
+.file-preview-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 4px 6px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--studio-line);
+}
+.file-preview-tab {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 6px;
+}
+.file-preview-tab[data-selected='true'] {
+  background: #ece8f0;
+}
+.file-preview-tab > [role='tab'] {
+  max-width: 175px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-review-panel .file-preview-tab-close {
+  min-width: 26px;
+  font-size: 16px;
+}

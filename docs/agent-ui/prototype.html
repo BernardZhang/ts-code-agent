@@ -1,0 +1,1621 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>ts-code-agent / 任务工作台</title>
+    <style>
+      :root {
+        font:
+          14px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          'Microsoft YaHei',
+          sans-serif;
+        color: #162b2a;
+        background: #e9eeea;
+        --ink: #162b2a;
+        --muted: #526766;
+        --line: #dbe5e0;
+        --mint: #e2f0e8;
+        --green: #1f684c;
+        --dark: #17352f;
+        --red: #9f3d3d;
+        --amber: #86502d;
+        --white: #fff;
+        --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      button,
+      select,
+      input,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button {
+        background: #fff;
+        border: 1px solid #cbd9d2;
+        border-radius: 7px;
+        padding: 6px 11px;
+        min-height: 34px;
+        white-space: nowrap;
+      }
+      button:hover:not(:disabled) {
+        background: #e8f2ed;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      button:focus-visible,
+      a:focus-visible,
+      select:focus-visible,
+      textarea:focus-visible {
+        outline: 3px solid #b25523;
+        outline-offset: 3px;
+      }
+      button.primary {
+        background: #1f604a;
+        color: white;
+        border-color: #1f604a;
+      }
+      button.primary:hover:not(:disabled) {
+        background: #174b3a;
+      }
+      button.flat {
+        border-color: transparent;
+        background: transparent;
+      }
+      button.danger {
+        color: var(--red);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+      }
+      code,
+      .mono {
+        font-family: var(--mono);
+        font-size: 0.87em;
+      }
+      p,
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+      }
+      p + p {
+        margin-top: 6px;
+      }
+      .demo {
+        height: 48px;
+        padding: 0 30px;
+        background: #102621;
+        color: #e5f0ea;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        letter-spacing: 0.02em;
+      }
+      .demo strong {
+        margin-right: 8px;
+      }
+      .demo .demo-note {
+        color: #b5c8bf;
+      }
+      .surfaces {
+        display: flex;
+        gap: 4px;
+      }
+      .surfaces button {
+        background: transparent;
+        border-color: transparent;
+        color: #dceae2;
+        min-height: 29px;
+        padding: 3px 10px;
+      }
+      .surfaces button[aria-pressed='true'],
+      .surfaces button:hover {
+        background: #2f4a42 !important;
+        color: white;
+      }
+      .app {
+        display: flex;
+        flex-direction: column;
+        min-height: calc(100vh - 48px);
+        background: #f4f7f4;
+      }
+      .app.desktop {
+        margin: 15px 24px;
+        min-height: calc(100vh - 78px);
+        border: 1px solid #b7c7bf;
+        border-radius: 11px;
+        overflow: hidden;
+        box-shadow: 0 12px 50px #153b2940;
+      }
+      .window {
+        height: 28px;
+        display: grid;
+        place-items: center;
+        position: relative;
+        background: #e8eeea;
+        border-bottom: 1px solid #ccd8d1;
+        color: #435650;
+        font-size: 11px;
+      }
+      .lights {
+        position: absolute;
+        left: 13px;
+        display: flex;
+        gap: 6px;
+      }
+      .lights i {
+        width: 9px;
+        height: 9px;
+        border-radius: 100%;
+        background: #d77a71;
+      }
+      .lights i:nth-child(2) {
+        background: #d7a752;
+      }
+      .lights i:nth-child(3) {
+        background: #6fa788;
+      }
+      .top {
+        height: 53px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 26px;
+        background: white;
+        border-bottom: 1px solid var(--line);
+      }
+      .top > div,
+      .brand,
+      .loc {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .mark {
+        display: grid;
+        place-items: center;
+        width: 29px;
+        height: 29px;
+        border-radius: 7px;
+        background: var(--dark);
+        color: white;
+        font: 700 12px var(--mono);
+      }
+      .brand {
+        font-weight: 750;
+      }
+      .loc {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .loc b {
+        background: #e7f2eb;
+        color: #256248;
+        padding: 3px 7px;
+        border-radius: 6px;
+      }
+      .top .flat {
+        font-size: 12px;
+      }
+      .hero {
+        background: #e8f1eb;
+        border-bottom: 1px solid #cfded5;
+      }
+      .hero-inner,
+      .nav-inner,
+      .main,
+      .foot-inner {
+        max-width: 1460px;
+        margin: auto;
+      }
+      .hero-inner {
+        padding: 21px 29px 19px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 20px;
+      }
+      .crumb {
+        font-size: 12px;
+        color: #4d6559;
+        margin-bottom: 5px;
+      }
+      .crumb span {
+        margin: 0 7px;
+        color: #627a6f;
+      }
+      h1 {
+        font-size: 30px;
+        letter-spacing: -0.035em;
+        line-height: 1.3;
+      }
+      .metas {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin-top: 10px;
+      }
+      .meta {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        font-size: 11px;
+        white-space: nowrap;
+        border: 1px solid #ccdad1;
+        padding: 4px 7px;
+        border-radius: 5px;
+        background: #f6faf7;
+        color: #4d6458;
+      }
+      .meta code {
+        font-size: 11px;
+        font-weight: 650;
+        color: #203b31;
+      }
+      .pipeline {
+        list-style: none;
+        display: flex;
+        gap: 17px;
+        margin: 0;
+        padding: 0;
+        align-items: center;
+        font-size: 12px;
+        color: #4b6258;
+      }
+      .pipeline li {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        white-space: nowrap;
+      }
+      .pipeline i {
+        font-style: normal;
+        display: grid;
+        place-items: center;
+        width: 19px;
+        height: 19px;
+        border-radius: 100%;
+        border: 1px solid #91aa9d;
+        font-size: 10px;
+      }
+      .pipeline .done i {
+        background: #d6e9dd;
+        color: #1f684c;
+        border-color: #acccbb;
+      }
+      .pipeline .active {
+        font-weight: 700;
+        color: #28523b;
+      }
+      .pipeline .active i {
+        background: #256348;
+        color: white;
+        border-color: #256348;
+      }
+      .pipeline .blocked i {
+        color: var(--red);
+        border-color: #bb8c83;
+        background: #f4e7e2;
+      }
+      .nav {
+        background: white;
+        border-bottom: 1px solid var(--line);
+      }
+      .nav-inner {
+        display: flex;
+        padding: 0 29px;
+        gap: 19px;
+        align-items: center;
+      }
+      .nav button {
+        position: relative;
+        min-height: 46px;
+        border: 0;
+        border-radius: 0;
+        padding: 0 9px;
+        font-weight: 600;
+        color: #526761;
+      }
+      .nav button[aria-pressed='true'] {
+        color: #1e4e39;
+      }
+      .nav button[aria-pressed='true']::after {
+        content: '';
+        position: absolute;
+        height: 3px;
+        bottom: 0;
+        left: 4px;
+        right: 4px;
+        background: #327a57;
+        border-radius: 3px 3px 0 0;
+      }
+      .nav .candidate {
+        margin-left: auto;
+        color: #445b51;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .candidate b {
+        color: #234c37;
+      }
+      .main {
+        width: 100%;
+        flex: 1;
+        padding: 22px 29px 24px;
+        min-height: 495px;
+      }
+      .heading {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      .heading h2 {
+        font-size: 22px;
+        line-height: 1.25;
+        letter-spacing: -0.025em;
+      }
+      .heading p {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 4px;
+      }
+      .heading .tools {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 302px;
+        gap: 16px;
+      }
+      .card {
+        border: 1px solid var(--line);
+        background: white;
+        border-radius: 9px;
+        overflow: hidden;
+      }
+      .card-top {
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+      }
+      .card-top h3 {
+        font-size: 13px;
+      }
+      .card-section {
+        padding: 12px 14px;
+      }
+      .card-section + .card-section {
+        border-top: 1px solid var(--line);
+      }
+      .quiet {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+      }
+      .files {
+        display: flex;
+        gap: 5px;
+        flex-wrap: wrap;
+        padding: 8px 10px;
+        background: #f7f9f7;
+        border-bottom: 1px solid var(--line);
+      }
+      .files button {
+        font-size: 12px;
+        padding: 3px 8px;
+        min-height: 30px;
+        background: white;
+      }
+      .files button[aria-pressed='true'] {
+        background: #e4f1e9;
+        border-color: #9fc4ad;
+        color: #164f36;
+        font-weight: 650;
+      }
+      .plus {
+        color: #2b7752;
+      }
+      .minus {
+        color: #a44747;
+      }
+      .patch {
+        overflow: auto;
+      }
+      .file-head {
+        font: 12px var(--mono);
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 10px 13px;
+        min-height: 37px;
+        border-bottom: 1px solid var(--line);
+        color: #344c42;
+        overflow-wrap: anywhere;
+      }
+      .hunk {
+        background: #e9eff7;
+        color: #365479;
+        padding: 6px 11px;
+        font: 11px/1.4 var(--mono);
+        display: flex;
+        gap: 11px;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .hunk button {
+        font:
+          600 11px -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          sans-serif;
+        min-height: 25px;
+        padding: 2px 6px;
+        border-color: #a9bacd;
+      }
+      .code-row {
+        display: grid;
+        grid-template-columns: 33px 33px 19px minmax(max-content, 1fr);
+        font: 12px/1.65 var(--mono);
+        white-space: pre;
+        min-width: max-content;
+      }
+      .ln {
+        color: #596d64;
+        text-align: right;
+        padding-right: 8px;
+        border-right: 1px solid #233e2910;
+        user-select: none;
+      }
+      .sign {
+        padding-left: 5px;
+        user-select: none;
+      }
+      .code-row.add {
+        background: #e8f5e9;
+        color: #194c36;
+      }
+      .code-row.del {
+        background: #fcebec;
+        color: #732c37;
+      }
+      .code-row.ctx {
+        color: #3e5048;
+      }
+      .patch-foot {
+        padding: 9px 13px;
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        align-items: center;
+        border-top: 1px solid var(--line);
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .tag {
+        font-size: 11px;
+        font-weight: 700;
+        display: inline-flex;
+        gap: 4px;
+        align-items: center;
+        padding: 3px 7px;
+        border-radius: 5px;
+        white-space: nowrap;
+        background: #edf1f0;
+        color: #4a6258;
+      }
+      .tag.ok {
+        background: #e4f1e8;
+        color: #246445;
+      }
+      .tag.fail {
+        background: #f6e6e4;
+        color: #8c362f;
+      }
+      .tag.wait {
+        background: #f7edda;
+        color: #744f26;
+      }
+      .section-title {
+        font-weight: 700;
+        margin-bottom: 6px;
+      }
+      .side-item {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        align-items: center;
+        padding: 6px 0;
+        font-size: 12px;
+      }
+      .summary-list {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 7px 10px;
+        margin: 0;
+        font-size: 12px;
+      }
+      .summary-list dt {
+        color: var(--muted);
+      }
+      .summary-list dd {
+        margin: 0;
+        text-align: right;
+        font-weight: 650;
+      }
+      .next {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+        margin-top: 10px;
+      }
+      .reason {
+        border-left: 3px solid #ba7756;
+        background: #f8efe7;
+        color: #73432d;
+        padding: 8px 10px;
+        font-size: 12px;
+      }
+      .reason.ok {
+        border-left-color: #5d9477;
+        background: #eaf4ee;
+        color: #295344;
+      }
+      .checks-table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+      }
+      .checks-table th,
+      .checks-table td {
+        padding: 12px 13px;
+        border-bottom: 1px solid var(--line);
+        font-size: 12px;
+      }
+      .checks-table th {
+        background: #f0f5f1;
+        color: #486055;
+      }
+      .checks-table tr:last-child td {
+        border-bottom: 0;
+      }
+      .checks-table button {
+        font-size: 11px;
+      }
+      .log {
+        margin: 0;
+        padding: 12px;
+        background: #15302a;
+        color: #dfece5;
+        border-radius: 7px;
+        white-space: pre-wrap;
+        font: 11px/1.7 var(--mono);
+        overflow: auto;
+      }
+      .activity-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+      }
+      .activity-list li {
+        display: grid;
+        grid-template-columns: 65px minmax(0, 1fr) auto;
+        gap: 9px;
+        padding: 12px 15px;
+        border-bottom: 1px solid var(--line);
+        align-items: start;
+      }
+      .activity-list li:last-child {
+        border: 0;
+      }
+      .activity-list time {
+        font: 11px var(--mono);
+        color: #536961;
+        padding-top: 4px;
+      }
+      .empty {
+        padding: 42px 22px;
+        text-align: center;
+        color: var(--muted);
+      }
+      .empty h3 {
+        color: var(--ink);
+        margin-bottom: 8px;
+      }
+      .footer {
+        border-top: 1px solid var(--line);
+        color: #4a6357;
+        font-size: 11px;
+      }
+      .foot-inner {
+        padding: 9px 29px;
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .foot-inner span:first-child {
+        font-family: var(--mono);
+      }
+      dialog {
+        border: 1px solid #b8c9bf;
+        border-radius: 11px;
+        box-shadow: 0 25px 75px #132e2a4d;
+        width: min(540px, calc(100vw - 28px));
+        padding: 0;
+        color: var(--ink);
+      }
+      dialog::backdrop {
+        background: #102a2480;
+      }
+      .dialog-body {
+        padding: 18px 19px;
+      }
+      .dialog-body h2 {
+        font-size: 20px;
+        margin-bottom: 9px;
+      }
+      .dialog-body label {
+        display: block;
+        margin-top: 12px;
+        font-weight: 650;
+      }
+      .dialog-body textarea,
+      .dialog-body select {
+        display: block;
+        width: 100%;
+        margin-top: 5px;
+        padding: 8px;
+        border: 1px solid #acbfb6;
+        border-radius: 6px;
+        background: #fff;
+      }
+      .dialog-body textarea {
+        resize: vertical;
+      }
+      .dialog-foot {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        padding: 11px 19px;
+        background: #f1f6f2;
+        border-top: 1px solid var(--line);
+      }
+      @media (max-width: 1100px) {
+        .hero-inner {
+          align-items: flex-start;
+        }
+        .pipeline {
+          gap: 9px;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+        }
+        .grid {
+          grid-template-columns: minmax(0, 1fr) 260px;
+        }
+        .top,
+        .hero-inner,
+        .nav-inner,
+        .main,
+        .foot-inner {
+          padding-left: 17px;
+          padding-right: 17px;
+        }
+        .desktop {
+          margin: 9px !important;
+        }
+      }
+      @media (max-width: 760px) {
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .hero-inner {
+          display: block;
+        }
+        .pipeline {
+          justify-content: flex-start;
+          margin-top: 10px;
+        }
+        .loc span {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="demo">
+      <div>
+        <strong>交互原型</strong
+        ><span class="demo-note">模拟仓库 · 无真实写入</span>
+      </div>
+      <div class="surfaces" role="group" aria-label="预览形态">
+        <button id="web" aria-pressed="true">PC Web</button
+        ><button id="desktop" aria-pressed="false">桌面客户端</button>
+      </div>
+    </header>
+    <div class="app" id="app">
+      <div class="window" id="windowbar" hidden>
+        <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span
+        >ts-code-agent — 本地任务工作台
+      </div>
+      <header class="top">
+        <div>
+          <span class="brand"
+            ><span class="mark" aria-hidden="true">&gt;_</span
+            >ts-code-agent</span
+          ><button class="flat" type="button" data-act="new">
+            工作区与任务 ▾
+          </button>
+        </div>
+        <div class="loc"><span id="location"></span><b>● Host 已连接</b></div>
+      </header>
+      <section class="hero" aria-labelledby="title">
+        <div class="hero-inner">
+          <div>
+            <div class="crumb" id="crumb"></div>
+            <h1 id="title"></h1>
+            <div class="metas" id="metas"></div>
+          </div>
+          <ol class="pipeline" id="steps" aria-label="任务进度"></ol>
+        </div>
+      </section>
+      <nav class="nav" aria-label="任务视图">
+        <div class="nav-inner" id="nav">
+          <button data-tab="review">变更审阅</button
+          ><button data-tab="verify">验证</button
+          ><button data-tab="activity">运行活动</button
+          ><span class="candidate" id="candidate"></span>
+        </div>
+      </nav>
+      <main class="main" id="content" tabindex="-1"></main>
+      <footer class="footer">
+        <div class="foot-inner">
+          <span id="foot-worktree"></span
+          ><span>隔离工作树 · 项目范围内读写 · 外部网络需授权</span>
+        </div>
+      </footer>
+    </div>
+    <p class="sr" role="status" aria-live="polite" id="announce"></p>
+    <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+    <script>
+      (() => {
+        const el = (id) => document.getElementById(id);
+        const versions = [
+          { version: 'V1', oid: '7e18d42', label: '初始实现' },
+          { version: 'V2', oid: 'ac834f9', label: '补全竞态回归用例' },
+        ];
+        const paths = [
+          ['agent-session.ts', 'apps/cli/src/session/agent-session.ts'],
+          [
+            'agent-session.test.ts',
+            'apps/cli/src/session/agent-session.test.ts',
+          ],
+        ];
+        const files = [
+          [
+            [
+              '@@ -188,3 +188,7 @@  async runTurn(prompt, signal)',
+              188,
+              188,
+              [
+                ['ctx', '    const output = await this.runner.run(args);'],
+                ['del', '    this.history = output.messages;'],
+                [
+                  'add',
+                  '    // A late cancellation must win before committing history.',
+                ],
+                ['add', '    if (signal.aborted) {'],
+                ['add', '      throw new TurnCancelledError();'],
+                ['add', '    }'],
+                ['add', '    this.history = output.messages;'],
+                ['ctx', '    return output;'],
+              ],
+            ],
+          ],
+          [
+            [
+              '@@ -274,3 +274,10 @@  describe("AgentSession", () => {',
+              274,
+              274,
+              [
+                [
+                  'ctx',
+                  '    expect(session.history).toEqual(previousHistory);',
+                ],
+                ['ctx', '  });'],
+                [
+                  'add',
+                  '  it("does not commit a cancelled turn", async () => {',
+                ],
+                ['add', '    const controller = new AbortController();'],
+                [
+                  'add',
+                  '    const run = session.runTurn("inspect workspace", controller.signal);',
+                ],
+                ['add', '    controller.abort();'],
+                [
+                  'add',
+                  '    await expect(run).rejects.toThrow(TurnCancelledError);',
+                ],
+                [
+                  'add',
+                  '    expect(session.history).toEqual(previousHistory);',
+                ],
+                ['add', '  });'],
+                ['ctx', '});'],
+              ],
+            ],
+            [
+              '@@ -292,4 +299,5 @@  class DeferredRunner {',
+              292,
+              299,
+              [
+                ['ctx', '  async run() {'],
+                ['del', '    return makeResult();'],
+                ['add', '    const result = await this.pendingResult.promise;'],
+                ['add', '    return result;'],
+                ['ctx', '  }'],
+                ['ctx', '}'],
+              ],
+            ],
+          ],
+        ];
+        const fileStats = files.map((hunks) =>
+          hunks
+            .flatMap(([, , , lines]) => lines)
+            .reduce(
+              (stats, [type]) => {
+                if (type === 'add') stats.added++;
+                if (type === 'del') stats.removed++;
+                return stats;
+              },
+              { added: 0, removed: 0 },
+            ),
+        );
+        const totalAdded = fileStats.reduce((sum, file) => sum + file.added, 0);
+        const totalRemoved = fileStats.reduce(
+          (sum, file) => sum + file.removed,
+          0,
+        );
+        const state = {
+          surface: 'web',
+          tab: 'review',
+          file: 0,
+          version: 0,
+          reviewed: new Set(),
+          checks: 'baseline',
+          stage: 'candidate',
+          shipped: false,
+          workspace: 'ts-code-agent',
+          base: '6fda981',
+          worktree: 'agent/cc-042',
+          task: '修复取消竞态导致的历史误提交',
+          comment: '',
+          log: 'test',
+          approval: 'denied',
+          notes: [],
+          timer: null,
+        };
+        const policy = 'review-ci@3';
+        const esc = (val) =>
+          String(val).replace(
+            /[&<>"']/g,
+            (char) =>
+              ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;',
+              })[char],
+          );
+        const btn = (act, label, style = '', disabled = false) =>
+          '<button type="button" class="' +
+          style +
+          '" data-act="' +
+          act +
+          '"' +
+          (disabled ? ' disabled' : '') +
+          '>' +
+          label +
+          '</button>';
+        const tag = (text, type = '') =>
+          '<span class="tag ' + type + '">' + text + '</span>';
+        const ver = () => versions[state.version];
+        const say = (text) => {
+          el('announce').textContent = text;
+        };
+        const c = () => state.stage === 'candidate';
+        const ready = () =>
+          c() &&
+          state.reviewed.size === 3 &&
+          state.checks === 'passed' &&
+          !state.shipped;
+        const reason = () =>
+          state.shipped
+            ? '已记录交付。'
+            : !c()
+              ? '等待 Agent 产出候选。'
+              : state.checks === 'running'
+                ? '必需检查运行中。'
+                : ['baseline', 'failed'].includes(state.checks)
+                  ? '必需验证失败。请处理失败用例。'
+                  : state.checks === 'stale'
+                    ? '当前候选缺少有效验证。'
+                    : state.reviewed.size !== 3
+                      ? '还有 ' + (3 - state.reviewed.size) + ' 个变更块待审。'
+                      : '当前候选满足交付条件。';
+        const heading = (title, desc, tools = '') =>
+          '<div class="heading"><div><h2>' +
+          title +
+          '</h2><p>' +
+          desc +
+          '</p></div><div class="tools">' +
+          tools +
+          '</div></div>';
+        const card = (title, right, inside) =>
+          '<section class="card"><div class="card-top"><h3>' +
+          title +
+          '</h3>' +
+          right +
+          '</div>' +
+          inside +
+          '</section>';
+        const checks = () => {
+          if (state.checks === 'stale')
+            return [
+              ['类型检查', '必需', '待执行', '', 'wait'],
+              ['会话回归', '必需', '待执行', '', 'wait'],
+              ['全量基准', '可选', '未运行', '', ''],
+            ];
+          if (state.checks === 'running')
+            return [
+              ['类型检查', '必需', '运行中', '', 'wait'],
+              ['会话回归', '必需', '排队中', '', 'wait'],
+              ['全量基准', '可选', '已跳过', '', ''],
+            ];
+          const passed = state.checks === 'passed';
+          return [
+            ['类型检查', '必需', '通过', '2.4 s', 'ok'],
+            [
+              '会话回归',
+              '必需',
+              passed ? '通过' : '失败',
+              passed ? '1.1 s' : '1.3 s',
+              passed ? 'ok' : 'fail',
+            ],
+            ['全量基准', '可选', '已跳过', '—', ''],
+          ];
+        };
+        function gate() {
+          return card(
+            '交付门禁',
+            tag(
+              state.shipped ? '已交付' : ready() ? '可交付' : '未通过',
+              state.shipped || ready() ? 'ok' : 'wait',
+            ),
+            '<div class="card-section"><div class="reason ' +
+              (state.shipped || ready() ? 'ok' : '') +
+              '">' +
+              reason() +
+              '</div><dl class="summary-list" style="margin-top:12px"><dt>局部审阅</dt><dd>' +
+              state.reviewed.size +
+              ' / 3 个块</dd><dt>必需验证</dt><dd>' +
+              checks().filter(
+                (check) => check[1] === '必需' && check[2] === '通过',
+              ).length +
+              ' / 2 项</dd><dt>验证策略</dt><dd><code>' +
+              policy +
+              '</code></dd><dt>目标分支</dt><dd><code>' +
+              esc(state.worktree) +
+              '</code></dd></dl><div class="next">' +
+              btn(
+                'deliver',
+                state.shipped ? '已批准并写入' : '批准并写入本地分支',
+                'primary',
+                !ready(),
+              ) +
+              '</div></div>',
+          );
+        }
+        function diff() {
+          let contents = '';
+          files[state.file].forEach(
+            ([header, oldStart, newStart, lines], idx) => {
+              const key = state.file + '-' + idx;
+              const reviewed = state.reviewed.has(key);
+              let old = oldStart,
+                next = newStart;
+              contents +=
+                '<div class="hunk"><code>' +
+                esc(header) +
+                '</code><span>' +
+                btn(
+                  'hunk:' + key,
+                  reviewed ? '✓ 已审阅' : '标记已审阅',
+                  '',
+                  state.shipped,
+                ) +
+                '</span></div>';
+              lines.forEach(([type, line]) => {
+                const displayLine =
+                  state.version === 1 && state.file === 1
+                    ? line
+                        .replace(
+                          '    controller.abort();',
+                          '    await runner.reachedCommitBarrier.then(() => controller.abort());',
+                        )
+                        .replace(
+                          '    const result = await this.pendingResult.promise;',
+                          '    const result = await this.releaseAtCommitBarrier();',
+                        )
+                    : line;
+                contents +=
+                  '<div class="code-row ' +
+                  type +
+                  '"><span class="ln">' +
+                  (type === 'add' ? '' : old++) +
+                  '</span><span class="ln">' +
+                  (type === 'del' ? '' : next++) +
+                  '</span><span class="sign" aria-hidden="true">' +
+                  (type === 'add' ? '+' : type === 'del' ? '−' : '') +
+                  '</span><span>' +
+                  esc(displayLine) +
+                  '</span></div>';
+              });
+            },
+          );
+          return (
+            '<section class="card" aria-label="候选代码差异"><div class="files" role="group" aria-label="候选文件">' +
+            paths
+              .map(
+                ([label], idx) =>
+                  '<button type="button" aria-pressed="' +
+                  (idx === state.file) +
+                  '" data-act="file:' +
+                  idx +
+                  '">' +
+                  label +
+                  ' <span class="plus">+' +
+                  fileStats[idx].added +
+                  '</span>' +
+                  ' <span class="minus">−' +
+                  fileStats[idx].removed +
+                  '</span>' +
+                  '</button>',
+              )
+              .join('') +
+            '</div><div class="file-head"><span aria-hidden="true">↳</span>' +
+            paths[state.file][1] +
+            '</div><div class="patch">' +
+            contents +
+            '</div><div class="patch-foot"><span>基线 <code>' +
+            state.base +
+            '</code> → 候选 <code>' +
+            ver().oid +
+            '</code></span>' +
+            btn(
+              'adjust',
+              '要求调整此文件',
+              '',
+              state.version === 1 || state.shipped,
+            ) +
+            '</div></section>'
+          );
+        }
+        function review() {
+          const failed = ['baseline', 'failed'].includes(state.checks);
+          const evidence = card(
+            '验证证据',
+            btn('view:verify', '查看验证', 'flat'),
+            '<div class="card-section">' +
+              checks()
+                .map(
+                  ([name, scope, status, elapsed, type]) =>
+                    '<div class="side-item"><span>' +
+                    name +
+                    ' <span class="quiet">· ' +
+                    scope +
+                    '</span></span>' +
+                    tag(status, type) +
+                    '</div>',
+                )
+                .join('') +
+              (failed
+                ? '<p class="quiet" style="margin-top:7px"><code>cancel-after-tool-return</code> 未通过，历史包含被取消的轮次。</p>'
+                : '') +
+              '</div>',
+          );
+          return (
+            heading(
+              '变更审阅',
+              '2 个文件 · 3 个代码块 · ' + ver().label,
+              tag('+' + totalAdded + ' 行', 'ok') +
+                tag('−' + totalRemoved + ' 行', 'fail'),
+            ) +
+            '<div class="grid">' +
+            diff() +
+            '<div class="stack">' +
+            evidence +
+            gate() +
+            '</div></div>'
+          );
+        }
+        function logs() {
+          if (state.checks === 'stale') return '当前候选尚未生成验证证据。';
+          if (state.checks === 'running')
+            return '正在隔离工作树内执行验证策略 ' + policy + '…';
+          if (state.log === 'types')
+            return '$ pnpm typecheck\n✓ 5 个 workspace 项目通过类型检查\nexit 0 · 2.4 s';
+          if (state.log === 'benchmark')
+            return '全量基准为可选项。本次策略跳过，交付门禁不计入此项。';
+          if (state.checks === 'passed')
+            return '$ pnpm vitest run apps/cli/src/session/agent-session.test.ts\n✓ cancel-after-tool-return\n✓ 12 passed · 0 failed\nexit 0 · 1.1 s';
+          return '$ pnpm vitest run apps/cli/src/session/agent-session.test.ts\n× cancel-after-tool-return\n  expected history length 2, received 4\n  at agent-session.test.ts:284:30\n11 passed · 1 failed · exit 1';
+        }
+        function verify() {
+          const table =
+            '<table class="checks-table"><thead><tr><th scope="col">检查</th><th scope="col">要求</th><th scope="col">结果</th><th scope="col">耗时</th><th scope="col">证据</th></tr></thead><tbody>' +
+            checks()
+              .map(
+                ([name, scope, status, elapsed, type], idx) =>
+                  '<tr><td><strong>' +
+                  name +
+                  '</strong></td><td>' +
+                  scope +
+                  '</td><td>' +
+                  tag(status, type) +
+                  '</td><td>' +
+                  elapsed +
+                  '</td><td>' +
+                  btn(
+                    'log:' + ['types', 'test', 'benchmark'][idx],
+                    '查看日志',
+                  ) +
+                  '</td></tr>',
+              )
+              .join('') +
+            '</tbody></table>';
+          const log = card(
+            '运行日志',
+            tag(ver().version + ' / ' + ver().oid),
+            '<div class="card-section"><pre class="log">' +
+              esc(logs()) +
+              '</pre></div>',
+          );
+          return (
+            heading(
+              '验证',
+              '证据绑定候选 ' +
+                ver().version +
+                ' · ' +
+                ver().oid +
+                ' · ' +
+                policy,
+              btn(
+                'check',
+                state.checks === 'running' ? '验证中…' : '重跑验证',
+                'primary',
+                state.checks === 'running' || state.shipped,
+              ),
+            ) +
+            '<div class="grid"><div class="stack">' +
+            card('检查结果', tag('隔离工作树'), table) +
+            log +
+            '</div><div class="stack">' +
+            gate() +
+            card(
+              '记录范围',
+              '',
+              '<div class="card-section quiet">每次验证记录候选、策略版本、检查结果、退出码和有界日志。替换候选需要重新验证。</div>',
+            ) +
+            '</div></div>'
+          );
+        }
+        function activity() {
+          const entries = [
+            [
+              '10:24:07',
+              '绑定基线',
+              '从 ' +
+                state.base +
+                ' 创建隔离工作树 <code>' +
+                esc(state.worktree) +
+                '</code>。',
+              '完成',
+              'ok',
+            ],
+          ];
+          if (state.stage !== 'setup')
+            entries.push(
+              [
+                '10:24:09',
+                '运行 Agent',
+                '仅工作树内读写，网络受限。',
+                '已启动',
+                'ok',
+              ],
+              [
+                '10:24:14',
+                '可选的外部验证',
+                '请求访问构建产物登记服务。授权范围仅限 <code>status.example.test</code> 的本次状态查询。',
+                state.approval === 'pending'
+                  ? '待审批'
+                  : state.approval === 'denied'
+                    ? '拒绝 · 未执行'
+                    : '已允许 · 模拟完成',
+                state.approval === 'pending' ? 'wait' : '',
+              ],
+            );
+          if (c())
+            entries.push([
+              '10:25:03',
+              '冻结候选',
+              '候选 <code>' +
+                ver().oid +
+                '</code> 按基线计算，工作树外无写入。',
+              '已生成',
+              'ok',
+            ]);
+          for (const note of state.notes) entries.push(note);
+          const body =
+            '<ol class="activity-list">' +
+            entries
+              .map(
+                ([t, title, desc, label, type]) =>
+                  '<li><time>' +
+                  t +
+                  '</time><div><strong>' +
+                  title +
+                  '</strong><p class="quiet">' +
+                  desc +
+                  '</p></div>' +
+                  tag(label, type) +
+                  '</li>',
+              )
+              .join('') +
+            '</ol>';
+          const perm =
+            state.stage === 'executing' && state.approval === 'pending'
+              ? card(
+                  '单次操作授权',
+                  tag('需决定', 'wait'),
+                  '<div class="card-section"><p class="section-title">外部状态查询</p><p class="quiet">仅允许 Agent Host 向 <code>status.example.test</code> 发出一次 GET 请求。会暴露来源网络地址，且禁止发送代码或凭据。拒绝后跳过该可选查询。</p><div class="next">' +
+                    btn('permission:deny', '拒绝', 'danger') +
+                    btn('permission:allow', '仅允许本次', 'primary') +
+                    '</div></div>',
+                )
+              : card(
+                  '权限与执行位置',
+                  tag('本机'),
+                  '<div class="card-section"><dl class="summary-list"><dt>读写范围</dt><dd>任务工作树</dd><dt>外部网络</dt><dd>默认禁止</dd><dt>交付范围</dt><dd>本地目标分支</dd></dl></div>',
+                );
+          return (
+            heading('运行活动', '任务事件和权限决定按发生顺序记录。') +
+            '<div class="grid">' +
+            card('任务时间线', '', body) +
+            '<div class="stack">' +
+            perm +
+            '</div></div>'
+          );
+        }
+        function render() {
+          const desktop = state.surface === 'desktop';
+          el('app').classList.toggle('desktop', desktop);
+          el('web').setAttribute('aria-pressed', !desktop);
+          el('desktop').setAttribute('aria-pressed', desktop);
+          el('windowbar').hidden = !desktop;
+          el('location').textContent = desktop
+            ? '此设备 · 桌面运行'
+            : '本机 Host · PC Web';
+          el('crumb').innerHTML =
+            esc(state.workspace) + ' <span>/</span> 任务 CC-042';
+          el('title').textContent = state.task;
+          el('metas').innerHTML =
+            '<span class="meta">基线 <code>' +
+            state.base +
+            '</code></span><span class="meta">工作树 <code>' +
+            esc(state.worktree) +
+            '</code></span><span class="meta">计划权限 <code>隔离读写</code></span>';
+          el('steps').innerHTML = [
+            ['选定基线', 'done'],
+            ['隔离执行', c() ? 'done' : 'active'],
+            [
+              '审阅变更',
+              state.reviewed.size === 3 ? 'done' : c() ? 'active' : '',
+            ],
+            [
+              '验证',
+              state.checks === 'passed'
+                ? 'done'
+                : c() && ['baseline', 'failed'].includes(state.checks)
+                  ? 'blocked'
+                  : '',
+            ],
+            ['本地交付', state.shipped ? 'done' : ''],
+          ]
+            .map(
+              ([label, type], i) =>
+                '<li class="' +
+                type +
+                '"><i aria-hidden="true">' +
+                (type === 'done' ? '✓' : type === 'blocked' ? '!' : i + 1) +
+                '</i>' +
+                label +
+                (type === 'done'
+                  ? '<span class="sr">已完成</span>'
+                  : type === 'blocked'
+                    ? '<span class="sr">受阻</span>'
+                    : '') +
+                '</li>',
+            )
+            .join('');
+          [...el('nav').querySelectorAll('button')].forEach((button) => {
+            button.setAttribute(
+              'aria-pressed',
+              state.tab === button.dataset.tab,
+            );
+            button.disabled = !c() && button.dataset.tab !== 'activity';
+          });
+          el('candidate').innerHTML = c()
+            ? '当前候选 <b>' +
+              ver().version +
+              ' <code>' +
+              ver().oid +
+              '</code></b>'
+            : '正在生成候选';
+          el('foot-worktree').textContent = 'worktree / ' + state.worktree;
+          el('content').innerHTML =
+            state.tab === 'activity'
+              ? activity()
+              : state.tab === 'verify'
+                ? verify()
+                : review();
+        }
+        function moveTab(tab) {
+          state.tab = tab;
+          render();
+          el('content').focus({ preventScroll: true });
+        }
+        function note(title, details, label, type = 'ok') {
+          state.notes.push([
+            '10:26:' + String(10 + state.notes.length),
+            title,
+            details,
+            label,
+            type,
+          ]);
+        }
+        function showDialog(kind) {
+          const dialog = el('dialog');
+          const content = {
+            new: [
+              '选择项目与基线',
+              '<p class="quiet">从已登记仓库建立任务，执行将在独立工作树内进行。</p><label>工作区<select name="workspace"><option>ts-code-agent</option><option>agent-playground</option></select></label><label>基线<select name="base"><option value="6fda981">main · 6fda981</option><option value="3bcb1f2">release · 3bcb1f2</option></select></label><label>交付目标<textarea name="task" rows="2" required>修复取消竞态导致的历史误提交</textarea></label>',
+              '创建任务并运行',
+            ],
+            adjust: [
+              '要求调整候选',
+              '<p class="quiet">当前文件为 <code>' +
+                paths[state.file][1] +
+                '</code>。应用示例调整会生成 V2，V1 的审阅和验证将失效。</p><label>反馈<textarea name="comment" rows="3" required>补全工具返回后、历史提交前触发取消的竞态用例。</textarea></label>',
+              '生成调整后的候选',
+            ],
+            deliver: [
+              '批准并写入本地分支',
+              '<dl class="summary-list"><dt>候选</dt><dd><code>' +
+                ver().oid +
+                '</code></dd><dt>必需检查</dt><dd>2 / 2 通过</dd><dt>策略</dt><dd><code>' +
+                policy +
+                '</code></dd><dt>目标分支</dt><dd><code>' +
+                esc(state.worktree) +
+                '</code></dd></dl><p class="quiet" style="margin-top:13px">此次设计演示模拟写入本地任务分支，远端推送和合并需单独发起。</p>',
+              '确认批准并写入',
+            ],
+          }[kind];
+          dialog.innerHTML =
+            '<form id="dialog-form"><div class="dialog-body"><h2 id="dialog-title">' +
+            content[0] +
+            '</h2>' +
+            content[1] +
+            '</div><div class="dialog-foot">' +
+            btn('close', '取消') +
+            '<button type="submit" class="primary">' +
+            content[2] +
+            '</button></div></form>';
+          dialog.showModal();
+          el('dialog-form').onsubmit = (event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            dialog.close();
+            if (kind === 'new') {
+              clearTimeout(state.timer);
+              Object.assign(state, {
+                workspace: data.get('workspace'),
+                base: data.get('base'),
+                task: data.get('task').trim() || '新任务',
+                version: 0,
+                file: 0,
+                checks: 'baseline',
+                stage: 'executing',
+                approval: 'pending',
+                shipped: false,
+                tab: 'activity',
+                notes: [],
+              });
+              state.reviewed.clear();
+              say('新任务正在隔离工作树内运行，等待单次权限决定。');
+            } else if (kind === 'adjust') {
+              clearTimeout(state.timer);
+              state.version = 1;
+              state.reviewed.clear();
+              state.checks = 'stale';
+              state.comment = data.get('comment');
+              note(
+                '替换候选',
+                '<code>7e18d42</code> → <code>ac834f9</code>。旧审阅与验证已失效。<br>反馈：' +
+                  esc(state.comment),
+                '待重审',
+                'wait',
+              );
+              say('已生成 V2，原审阅和验证失效。');
+            } else if (ready()) {
+              state.shipped = true;
+              note(
+                '交付批准',
+                '批准候选 <code>' +
+                  ver().oid +
+                  '</code>，验证策略 <code>' +
+                  policy +
+                  '</code>。',
+                '已批准',
+              );
+              note(
+                '写入本地分支',
+                '<code>' +
+                  esc(state.worktree) +
+                  '</code> → <code>' +
+                  ver().oid +
+                  '</code>。',
+                '已交付',
+              );
+              say('已模拟交付到本地任务分支。');
+            }
+            render();
+            el('content').focus({ preventScroll: true });
+          };
+        }
+        function restoreActionFocus(action) {
+          const content = el('content');
+          const next =
+            action &&
+            [...content.querySelectorAll('button')].find(
+              (node) => node.dataset.act === action && !node.disabled,
+            );
+          (next || content).focus({ preventScroll: true });
+        }
+        document.addEventListener('click', (event) => {
+          const button = event.target.closest('button');
+          if (!button) return;
+          if (button.dataset.tab) {
+            moveTab(button.dataset.tab);
+            return;
+          }
+          if (['web', 'desktop'].includes(button.id)) {
+            state.surface = button.id;
+            render();
+            return;
+          }
+          const [action, value] = (button.dataset.act || '').split(':');
+          if (
+            action === 'new' ||
+            action === 'adjust' ||
+            (action === 'deliver' && ready())
+          ) {
+            showDialog(action);
+            return;
+          }
+          if (action === 'close') {
+            el('dialog').close();
+            return;
+          }
+          if (action === 'view') {
+            moveTab(value);
+            return;
+          }
+          if (action === 'file') state.file = Number(value);
+          if (action === 'hunk') {
+            state.reviewed.has(value)
+              ? state.reviewed.delete(value)
+              : state.reviewed.add(value);
+            say(state.reviewed.size + ' 个块已审阅。');
+          }
+          if (action === 'log') state.log = value;
+          if (action === 'check') {
+            state.log = 'test';
+            state.checks = 'running';
+            state.timer = setTimeout(() => {
+              state.checks = state.version === 1 ? 'passed' : 'failed';
+              note(
+                '完成候选验证',
+                '候选 <code>' + ver().oid + '</code> · ' + policy,
+                state.checks === 'passed' ? '2 / 2 通过' : '1 / 2 通过',
+                state.checks === 'passed' ? 'ok' : 'fail',
+              );
+              const active = document.activeElement;
+              const wasInContent = el('content').contains(active);
+              const activeAction = active?.dataset.act;
+              render();
+              if (wasInContent && !active.isConnected)
+                restoreActionFocus(activeAction);
+              say('候选验证结束。' + reason());
+            }, 750);
+          }
+          if (action === 'permission' && state.stage === 'executing') {
+            state.approval = value === 'allow' ? 'allowed' : 'denied';
+            state.stage = 'candidate';
+            note(
+              '外部查询审批',
+              value === 'allow'
+                ? '已允许一次状态查询（模拟）。'
+                : '已拒绝，外部查询未执行。',
+              '决定已记录',
+            );
+            note(
+              '完成基础验证',
+              '类型检查通过，会话回归有一项失败。',
+              '1 / 2 通过',
+              'fail',
+            );
+            say('权限决定已记录，候选已生成。');
+          }
+          if (action) {
+            render();
+            restoreActionFocus(button.dataset.act);
+          }
+        });
+        const params = new URLSearchParams(location.search);
+        if (params.get('surface') === 'desktop') state.surface = 'desktop';
+        if (['review', 'verify', 'activity'].includes(params.get('tab')))
+          state.tab = params.get('tab');
+        render();
+      })();
+    </script>
+  </body>
+</html>

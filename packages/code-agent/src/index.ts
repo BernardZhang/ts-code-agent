@@ -46,3 +46,46 @@ export {
 } from './retrieval/ingest-workspace-document.js';
 export type { IngestDocumentOptions } from './retrieval/types.js';
 export { EIngestErrorCode } from './retrieval/types.js';
+export {
+  readCandidateDiff,
+  type CandidateDiffOptions,
+} from './candidate/read-diff.js';
+export {
+  releaseCandidate,
+  sealCandidate,
+  type CandidateEdit,
+} from './candidate/seal-candidate.js';
+export {
+  readCandidateDiffSummary,
+  type CandidateFileChange,
+} from './candidate/diff-summary.js';
+export {
+  createDeliveryCommit,
+  publishDeliveryCommit,
+  inspectDeliveryIntent,
+  DeliveryRefStatus,
+} from './candidate/deliver-candidate.js';
+export {
+  evaluateDelivery,
+  EvaluationStatus,
+  type DeliveryDecision,
+  type DeliverySnapshot,
+  type DeliveryVerification,
+} from './candidate/delivery-gate.js';
+export { resolveCommitTree } from './candidate/candidate-git.js';
+export {
+  generateTaskCandidate,
+  CandidateTool,
+  CandidateProposalMissing,
+  CandidateFailureReason,
+  CandidateGenerationError,
+} from './candidate/generate-task-candidate.js';
+export { resolveRepositoryHead } from './candidate/candidate-git.js';
+export { exportCandidateTree } from './candidate/export-candidate-tree.js';
+export {
+  buildReviewItems,
+  hashReviewPatch,
+  type ReviewItem,
+} from './candidate/review-items.js';
+
+export { runCandidateGit } from './candidate/candidate-git.js';

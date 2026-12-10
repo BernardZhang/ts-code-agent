@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "agent-ui:package:macos": "pnpm build && pnpm --filter @ts-code-agent/agent-host build:web && pnpm --filter @ts-code-agent/agent-host package:macos",
+    "agent-ui:desktop": "pnpm build && pnpm --filter @ts-code-agent/agent-host build:web && pnpm --filter @ts-code-agent/agent-host desktop",
+    "agent-ui:web": "pnpm build && pnpm --filter @ts-code-agent/agent-host build:web && node apps/agent-host/dist/main.js",
     "build": "tsc -b",
     "typecheck": "tsc -b && tsc -p tsconfig.tests.json --noEmit",
     "dev": "pnpm build && tsx apps/cli/src/main.ts",

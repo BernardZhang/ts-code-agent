@@ -1,0 +1,48 @@
+%%{init: {"theme": "neutral", "sequence": {"actorMargin": 40, "messageMargin": 28}}}%%
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant CS as ConsoleSession
+    participant AS as AgentSession
+    participant TR as 追踪装饰 Runner
+    participant AR as AgentRunner
+    participant CM as ContextManager
+    participant MP as ModelProvider
+    participant TE as ToolExecutor
+    participant TL as 只读工具
+    participant MEM as RetrievalMemory
+
+    U->>CS: 普通任务 / /plan 目标
+    CS->>AS: submit() / startPlan()
+    opt 启用 --memory
+        AS->>MEM: 按工作区 scope 召回
+        MEM-->>AS: 记忆文本（失败则提示并继续）
+    end
+    AS->>TR: run(history + request)
+    TR->>AR: run(...)
+    loop 无工具调用或达到 maxSteps 前
+        AR->>CM: 构建本轮上下文（预算裁剪）
+        CM-->>AR: messages
+        AR->>MP: chat(stream, tools)
+        MP-->>AR: 文本增量 / toolCalls / usage
+        AR-->>TR: AgentEvent
+        TR-->>AS: 转发事件（同时脱敏入队）
+        AS-->>CS: 文本 / 工具状态
+        alt 响应包含工具调用
+            AR->>TE: execute(toolCalls)
+            TE->>TL: 校验参数后执行
+            TL-->>TE: ToolResult
+            TE-->>AR: 全部结果（保持调用顺序）
+            AR-->>TR: TOOL_CALL_* 事件
+            TR-->>AS: 转发事件
+            AS-->>CS: 工具开始 / 结束
+        end
+    end
+    AR-->>AS: complete 或 max_steps + 完整历史
+    AS->>AS: 正常返回才提交整轮历史
+    Note over AS: 失败 / 取消丢弃半轮，不撤销副作用
+    opt COMPLETE 且启用 --auto-memory
+        AS->>MEM: 保存匹配到的仓库长期约定
+    end
+    AS-->>CS: 本轮结果
+    CS-->>U: 流式正文 / 工具状态 / 统计
