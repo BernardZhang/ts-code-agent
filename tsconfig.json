@@ -4,6 +4,7 @@
     { "path": "packages/core" },
     { "path": "packages/adapters" },
     { "path": "packages/code-agent" },
-    { "path": "apps/cli" }
+    { "path": "apps/cli" },
+    { "path": "apps/agent-host" }
   ]
 }

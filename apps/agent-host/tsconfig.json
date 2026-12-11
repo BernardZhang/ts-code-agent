@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "allowJs": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "references": [
+    { "path": "../../packages/code-agent" },
+    { "path": "../../packages/adapters" }
+  ],
+  "include": ["src/**/*.ts", "src/**/*.cjs"],
+  "exclude": ["src/**/*.test.ts"]
+}

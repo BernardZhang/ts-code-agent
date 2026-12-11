@@ -1,0 +1,55 @@
+%%{init: {"theme": "neutral", "flowchart": {"curve": "basis", "nodeSpacing": 40, "rankSpacing": 60, "wrappingWidth": 260}}}%%
+flowchart TB
+  subgraph CLI["apps/cli · 装配入口与交互"]
+    direction LR
+    MAIN["main.ts<br/>Commander · SIGINT · .env"]
+    CMD["commands/<br/>chat · tools · agent · repo-demo<br/>session · RAG · trace-read"]
+    SESS["session/<br/>AgentSession · ConsoleSession<br/>追踪装饰 · 自动记忆"]
+    MAIN --> CMD --> SESS
+  end
+
+  subgraph PKG["packages · 三个 workspace 包"]
+    direction LR
+    subgraph CA["code-agent · 代码领域"]
+      direction TB
+      WS["workspace<br/>路径与越界防护"]
+      TOOLS["只读工具<br/>list_directory · read_file<br/>search_code · git_status"]
+      INGEST["工作区文档导入"]
+    end
+    subgraph AD["adapters · 外部接入"]
+      direction TB
+      OLL["OllamaProvider<br/>OllamaEmbeddingProvider"]
+      PG["PostgresVectorStore<br/>PostgresMemoryStore"]
+      TRACE["FileTraceStore / Sink<br/>BatchTraceWriter · reader"]
+      DOCS["readTextFile<br/>有界 UTF-8 读取"]
+      EST["启发式 token 估算"]
+    end
+    subgraph CORE["core · 通用机制"]
+      direction TB
+      MODEL["model<br/>Provider · 消息 · 事件"]
+      TOOLC["tools<br/>定义 · 注册表 · 执行器"]
+      AGENT["agent<br/>AgentRunner"]
+      CTX["context<br/>ContextManager"]
+      PLAN["planning<br/>TaskPlanner"]
+      RET["retrieval<br/>解析 · 分块 · 混合检索<br/>重排 · 证据 · 引用"]
+      MEM["memory<br/>MemoryStore · RetrievalMemory"]
+      TRACEC["trace<br/>Collector · 事件类型"]
+      EMB["embedding<br/>EmbeddingProvider 契约"]
+    end
+    CA -->|依赖| CORE
+    AD -->|依赖| CORE
+  end
+
+  subgraph EXT["外部资源"]
+    direction LR
+    OLLAMA[("Ollama<br/>127.0.0.1:11434")]
+    DB[("PostgreSQL 17<br/>+ pgvector")]
+    WORK[("工作区<br/>文件系统 / Git")]
+    LOGS[(".agent/traces<br/>*.jsonl")]
+  end
+
+  CLI -->|装配| PKG
+  AD -. HTTP .-> OLLAMA
+  AD -. SQL .-> DB
+  AD -. 写入 .-> LOGS
+  CA -. 读取 .-> WORK

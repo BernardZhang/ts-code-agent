@@ -1,0 +1,62 @@
+.source-preview {
+  display: grid;
+  grid-template-columns: auto minmax(max-content, 1fr);
+  overflow: auto;
+  max-height: 54vh;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.source-preview pre {
+  margin: 0;
+  padding: 8px 10px;
+  font: inherit;
+  font-family: var(--studio-mono);
+  overflow: visible;
+  white-space: pre;
+}
+.source-preview-gutter {
+  position: sticky;
+  left: 0;
+  background: var(--studio-paper);
+  color: var(--studio-muted);
+  border-right: 1px solid var(--studio-line);
+  user-select: none;
+  text-align: right;
+}
+.source-preview .hljs-keyword,
+.source-preview .hljs-meta,
+.source-preview .hljs-doctag {
+  color: #8846a3;
+}
+.source-preview .hljs-string,
+.source-preview .hljs-regexp {
+  color: #24724d;
+}
+.source-preview .hljs-number,
+.source-preview .hljs-literal {
+  color: #a35318;
+}
+.source-preview .hljs-comment {
+  color: #67686a;
+  font-style: italic;
+}
+.source-preview .hljs-title,
+.source-preview .hljs-built_in,
+.source-preview .hljs-type {
+  color: #295a97;
+}
+.markdown-modes {
+  display: flex;
+  gap: 4px;
+  padding: 6px 12px;
+}
+.file-preview-note {
+  padding: 8px 12px;
+}
+.markdown-preview {
+  padding: 12px 16px 20px;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}

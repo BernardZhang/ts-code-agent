@@ -1,0 +1,10 @@
+%%{init: {"theme": "neutral", "flowchart": {"curve": "basis", "nodeSpacing": 40, "rankSpacing": 55, "wrappingWidth": 300}}}%%
+flowchart LR
+    W["工作区 realpath"] --> H["sha256"] --> S["scopeId"]
+    S --> RM["RetrievalMemory<br/>(Core)"]
+    CMD["记忆命令<br/>/remember<br/>/update-memory<br/>/forget"] --> RM
+    Q["每轮用户输入"] --> RM
+    RM --> EMB["OllamaEmbeddingProvider"]
+    RM --> MS["PostgresMemoryStore"]
+    MS --> T[("agent_memories")]
+    RM -. 召回文本 .-> CTX["当轮临时上下文<br/>不写入历史"]

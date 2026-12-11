@@ -1,0 +1,196 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ModelProvider } from '@ts-code-agent/core';
+import { expect, it } from 'vitest';
+import {
+  generateTaskCandidate,
+  CandidateTool,
+  CandidateFailureReason,
+} from './generate-task-candidate.js';
+
+it.each([
+  'baseline',
+  'rooted-list',
+  'duplicate-proposal',
+  'read-only',
+  'step-limit',
+  'output-limit',
+])(
+  '%s preserves the checkout and returns the expected result',
+  async (scenario) => {
+    const root = mkdtempSync(join(tmpdir(), 'agent-task-candidate-'));
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    try {
+      git('init', '-q', '-b', 'main');
+      writeFileSync(join(root, 'main.ts'), 'export const limit = 10;\n');
+      git('add', 'main.ts');
+      git(
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.test',
+        'commit',
+        '-qm',
+        'base',
+      );
+      const parent = git('rev-parse', 'HEAD');
+      writeFileSync(join(root, 'main.ts'), 'uncommitted checkout content\n');
+      const proposedEdit = {
+        path: 'main.ts',
+        content: 'export const limit = 20;\n',
+      };
+      let step = 0;
+      const provider: ModelProvider = {
+        capabilities: { structuredOutput: false },
+        async generate({ messages }) {
+          step++;
+          if (scenario === 'step-limit') {
+            return {
+              text: '',
+              usage: {},
+              toolCalls: [{ name: CandidateTool.LIST, arguments: {} }],
+            };
+          }
+          if (scenario === 'output-limit') {
+            return { text: 'unfinished', usage: {}, finishReason: 'length' };
+          }
+          if (scenario === 'read-only') {
+            if (step === 1) {
+              return {
+                text: '',
+                usage: {},
+                toolCalls: [
+                  { name: CandidateTool.READ, arguments: { path: 'main.ts' } },
+                ],
+              };
+            }
+            return {
+              text: step === 2 ? 'The limit is 10.' : 'No file edit is needed.',
+              usage: {},
+            };
+          }
+          if (scenario === 'rooted-list' && step <= 2) {
+            if (step === 2) {
+              expect(messages.at(-1)?.content).toContain('main.ts');
+            }
+            return {
+              text: '',
+              usage: {},
+              toolCalls: [
+                {
+                  name: step === 1 ? CandidateTool.LIST : CandidateTool.PROPOSE,
+                  arguments:
+                    step === 1 ? { prefix: '/' } : { edits: [proposedEdit] },
+                },
+              ],
+            };
+          }
+          if (scenario === 'duplicate-proposal' && step <= 2) {
+            if (step === 2) {
+              expect(messages.at(-1)?.content).toContain(
+                'Invalid or duplicate candidate path.',
+              );
+            }
+            return {
+              text: '',
+              usage: {},
+              toolCalls: [
+                {
+                  name: CandidateTool.PROPOSE,
+                  arguments: {
+                    edits:
+                      step === 1
+                        ? [
+                            proposedEdit,
+                            { path: proposedEdit.path, content: null },
+                          ]
+                        : [proposedEdit],
+                  },
+                },
+              ],
+            };
+          }
+          if (scenario !== 'baseline') {
+            return { text: '候选已准备', usage: {} };
+          }
+          if (step === 1) {
+            return { text: 'I would update the limit.', usage: {} };
+          }
+          if (step === 2) {
+            expect(messages.at(-1)?.content).toContain(CandidateTool.PROPOSE);
+            return {
+              text: '',
+              usage: {},
+              toolCalls: [
+                { name: CandidateTool.READ, arguments: { path: 'main.ts' } },
+              ],
+            };
+          }
+          if (step === 3) {
+            const evidence = messages.at(-1)?.content ?? '';
+            expect(evidence).toContain('limit = 10');
+            expect(evidence).not.toContain('uncommitted');
+            return {
+              text: '',
+              usage: {},
+              toolCalls: [
+                {
+                  name: CandidateTool.PROPOSE,
+                  arguments: {
+                    edits: [
+                      {
+                        path: 'main.ts',
+                        content: 'export const limit = 20;\n',
+                      },
+                    ],
+                  },
+                },
+              ],
+            };
+          }
+          return { text: '候选已准备', usage: {} };
+        },
+        stream() {
+          throw new Error('Non-streaming fixture');
+        },
+      };
+      const result = generateTaskCandidate({
+        root,
+        parent,
+        candidateId: 'task-1',
+        goal: 'Set limit to 20',
+        provider,
+        model: 'fixture',
+      });
+      if (scenario === 'step-limit' || scenario === 'output-limit') {
+        await expect(result).rejects.toMatchObject(
+          scenario === 'step-limit'
+            ? { reason: CandidateFailureReason.STEP_LIMIT, limit: 10 }
+            : { reason: CandidateFailureReason.OUTPUT_LIMIT },
+        );
+        expect(step).toBe(scenario === 'step-limit' ? 10 : 1);
+        return;
+      }
+      if (scenario === 'read-only') {
+        await expect(result).rejects.toMatchObject({
+          name: 'CandidateProposalMissing',
+          reply: 'The limit is 10.',
+        });
+        expect(git('for-each-ref', 'refs/agent-ui/candidates')).toBe('');
+        return;
+      }
+      const candidate = await result;
+      expect(candidate.files).toEqual(['main.ts']);
+      expect(git('show', candidate.tree + ':main.ts')).toContain('limit = 20');
+      expect(git('diff', '--', 'main.ts')).toContain(
+        '+uncommitted checkout content',
+      );
+      expect(git('rev-parse', 'HEAD')).toBe(parent);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

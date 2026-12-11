@@ -10,6 +10,8 @@ Day 3 Agent Loop 的设计、实验及限制见 [Day 3 学习记录](docs/learni
 
 最新顺序、工时、缓冲与日期见 [学习路线](docs/learning-roadmap.md)。原 36 个学习日保留为历史任务单元，新增会话 CLI 与流式 Agent 专项；不再把一个 Issue 等同一个日历学习日。当前目标为2026-12-15前完成全部内容学习（12-14验收），每周6天、每天≤10h；逐日预算和实测校准规则见路线文档。
 
+整体架构、会话运行链路及 RAG/记忆数据流见[架构文档](docs/architecture.md)的“当前实现全景”，渲染后的 SVG/PNG 位于 `docs/diagrams/`。
+
 ## 环境
 
 - 使用机器默认的 Node.js，当前验证版本为 **26.11.1**；不通过项目目录提供或切换 Node.js。
@@ -40,6 +42,24 @@ pnpm start tools-demo "请调用 add 工具计算 12 加 30。"
 pnpm build
 pnpm start chat "你好"
 ```
+
+## Code Agent 工作台
+
+- PC Web 使用 `AGENT_UI_WORKSPACE=/path/to/project pnpm agent-ui:web`，再打开终端给出的本机入口。
+- macOS 使用 `pnpm agent-ui:desktop`，点击「选择工作目录」。可用 `pnpm agent-ui:package:macos` 生成 Apple Silicon 本机测试包。
+- 桌面前端开发使用 `pnpm agent-ui:desktop:dev`：Vite 提供 React Fast Refresh、源码调试和自动打开的 DevTools。修改 Electron 主进程或 Host 后需重新启动该命令。
+
+左侧可新建项目并指定本地工作目录。macOS 使用系统文件夹选择器，Web 从 Host 已授权的目录和子目录中选择。使用项目旁的「＋」立即在该项目下显示新任务，发送后显示任务标题，生成候选后保存为正式任务记录。项目和已生成的任务都会保留在本机。
+
+输入区的模型下拉框会自动读取当前 Ollama 服务已安装的模型，优先选择 `AGENT_MODEL` 对应的已安装模型。切换后用于下一次发送或调整，刷新按钮可重新读取列表。列表不可用时可继续尝试启动配置中的模型。嵌入模型也会显示，执行任务需选择支持聊天和工具调用的模型。
+
+通过顶部「文件与变更」打开右侧面板。候选改动与工作目录共享文件筛选。选择改动文件可查看逐文件 Diff，选择未改动的工作文件可只读预览。点选文件后才打开查看区，多文件可通过页签切换和关闭。JavaScript、TypeScript、JSX、TSX、Node.js 脚本、Python 和 Java 支持高亮，Markdown 支持文档和源码两种视图。
+
+普通目录和 Git 仓库中的子目录都可生成候选。逐块审阅并通过隔离验证后，选择「批准并应用到目录」，确认目标路径和文件清单。已有提交的 Git 仓库根目录交付到本地任务分支。两种方式都需要本机 Git。普通目录无需初始化仓库。
+
+隔离验证需要本机 Docker。启动前用 `AGENT_UI_VERIFY_IMAGE` 指定本机已有的镜像摘要，用 `AGENT_UI_VERIFY_ARGV` 指定检查命令的 JSON 参数数组。发生写入中断或文件冲突时，查看工作台的交付状态和冲突路径。目录快照、续办与限制见[工作台技术设计](docs/agent-ui/technical-design.md)。
+
+## CLI 模型配置
 
 聊天、会话及回答模型配置由命令参数或环境提供，表中为 .env.example 示例值：
 

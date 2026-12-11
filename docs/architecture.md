@@ -47,6 +47,205 @@ flowchart TD
 - 不创建通用 `utils` 或 `shared` 大杂烩；辅助函数放在所属模块内。
 - 不用 TypeScript paths 掩盖包依赖；workspace 包通过明确的公开入口和正确的构建配置连接。
 
+### 当前实现全景（2026-12-02）
+
+以下图描述当前代码的实际分层、会话运行链路与 RAG/记忆数据流；目标演进仍见第 6 节。Mermaid 源文件及渲染后的 SVG/PNG 位于 `docs/diagrams/`。
+
+#### 分层与依赖
+
+实线表示 CLI 装配或包之间的源码依赖，虚线表示运行时 I/O。`packages` 内部的 `code-agent` 与 `adapters` 都只依赖 `core`，三者不互相引用。
+
+```mermaid
+%%{init: {"theme": "neutral", "flowchart": {"curve": "basis", "nodeSpacing": 40, "rankSpacing": 60, "wrappingWidth": 260}}}%%
+flowchart TB
+  subgraph CLI["apps/cli · 装配入口与交互"]
+    direction LR
+    MAIN["main.ts<br/>Commander · SIGINT · .env"]
+    CMD["commands/<br/>chat · tools · agent · repo-demo<br/>session · RAG · trace-read"]
+    SESS["session/<br/>AgentSession · ConsoleSession<br/>追踪装饰 · 自动记忆"]
+    MAIN --> CMD --> SESS
+  end
+
+  subgraph PKG["packages · 三个 workspace 包"]
+    direction LR
+    subgraph CA["code-agent · 代码领域"]
+      direction TB
+      WS["workspace<br/>路径与越界防护"]
+      TOOLS["只读工具<br/>list_directory · read_file<br/>search_code · git_status"]
+      INGEST["工作区文档导入"]
+    end
+    subgraph AD["adapters · 外部接入"]
+      direction TB
+      OLL["OllamaProvider<br/>OllamaEmbeddingProvider"]
+      PG["PostgresVectorStore<br/>PostgresMemoryStore"]
+      TRACE["FileTraceStore / Sink<br/>BatchTraceWriter · reader"]
+      DOCS["readTextFile<br/>有界 UTF-8 读取"]
+      EST["启发式 token 估算"]
+    end
+    subgraph CORE["core · 通用机制"]
+      direction TB
+      MODEL["model<br/>Provider · 消息 · 事件"]
+      TOOLC["tools<br/>定义 · 注册表 · 执行器"]
+      AGENT["agent<br/>AgentRunner"]
+      CTX["context<br/>ContextManager"]
+      PLAN["planning<br/>TaskPlanner"]
+      RET["retrieval<br/>解析 · 分块 · 混合检索<br/>重排 · 证据 · 引用"]
+      MEM["memory<br/>MemoryStore · RetrievalMemory"]
+      TRACEC["trace<br/>Collector · 事件类型"]
+      EMB["embedding<br/>EmbeddingProvider 契约"]
+    end
+    CA -->|依赖| CORE
+    AD -->|依赖| CORE
+  end
+
+  subgraph EXT["外部资源"]
+    direction LR
+    OLLAMA[("Ollama<br/>127.0.0.1:11434")]
+    DB[("PostgreSQL 17<br/>+ pgvector")]
+    WORK[("工作区<br/>文件系统 / Git")]
+    LOGS[(".agent/traces<br/>*.jsonl")]
+  end
+
+  CLI -->|装配| PKG
+  AD -. HTTP .-> OLLAMA
+  AD -. SQL .-> DB
+  AD -. 写入 .-> LOGS
+  CA -. 读取 .-> WORK
+```
+
+[SVG](diagrams/architecture-overview.svg) · [PNG](diagrams/architecture-overview.png) · [Mermaid 源文件](diagrams/architecture-overview.mmd)
+
+#### 一次 session 轮次
+
+图中按启用 `--trace` 的路径绘制；未启用时 `AgentSession` 直接调用 `AgentRunner`。追踪失败只提示，不改变任务结果。
+
+```mermaid
+%%{init: {"theme": "neutral", "sequence": {"actorMargin": 40, "messageMargin": 28}}}%%
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant CS as ConsoleSession
+    participant AS as AgentSession
+    participant TR as 追踪装饰 Runner
+    participant AR as AgentRunner
+    participant CM as ContextManager
+    participant MP as ModelProvider
+    participant TE as ToolExecutor
+    participant TL as 只读工具
+    participant MEM as RetrievalMemory
+
+    U->>CS: 普通任务 / /plan 目标
+    CS->>AS: submit() / startPlan()
+    opt 启用 --memory
+        AS->>MEM: 按工作区 scope 召回
+        MEM-->>AS: 记忆文本（失败则提示并继续）
+    end
+    AS->>TR: run(history + request)
+    TR->>AR: run(...)
+    loop 无工具调用或达到 maxSteps 前
+        AR->>CM: 构建本轮上下文（预算裁剪）
+        CM-->>AR: messages
+        AR->>MP: chat(stream, tools)
+        MP-->>AR: 文本增量 / toolCalls / usage
+        AR-->>TR: AgentEvent
+        TR-->>AS: 转发事件（同时脱敏入队）
+        AS-->>CS: 文本 / 工具状态
+        alt 响应包含工具调用
+            AR->>TE: execute(toolCalls)
+            TE->>TL: 校验参数后执行
+            TL-->>TE: ToolResult
+            TE-->>AR: 全部结果（保持调用顺序）
+            AR-->>TR: TOOL_CALL_* 事件
+            TR-->>AS: 转发事件
+            AS-->>CS: 工具开始 / 结束
+        end
+    end
+    AR-->>AS: complete 或 max_steps + 完整历史
+    AS->>AS: 正常返回才提交整轮历史
+    Note over AS: 失败 / 取消丢弃半轮，不撤销副作用
+    opt COMPLETE 且启用 --auto-memory
+        AS->>MEM: 保存匹配到的仓库长期约定
+    end
+    AS-->>CS: 本轮结果
+    CS-->>U: 流式正文 / 工具状态 / 统计
+```
+
+[SVG](diagrams/session-runtime.svg) · [PNG](diagrams/session-runtime.png) · [Mermaid 源文件](diagrams/session-runtime.mmd)
+
+#### RAG 数据流
+
+离线入库与在线问答共用同一资料集、模型标识和维度。没有预算内证据时不调用回答模型；引用编号校验只证明编号与来源映射有效，不证明正文事实被证据支持。
+
+```mermaid
+%%{init: {"theme": "neutral", "flowchart": {"curve": "basis", "nodeSpacing": 40, "rankSpacing": 60, "wrappingWidth": 280}}}%%
+flowchart TB
+  subgraph ING["离线入库"]
+    direction LR
+    DOC["Markdown / TXT"] --> IG["code-agent<br/>工作区路径校验"]
+    IG --> PARSE["core<br/>解析 · 分块 · 文档身份"]
+    PARSE --> EMB1["Ollama Embedding"]
+    EMB1 --> VDB[("pgvector<br/>document / chunk")]
+  end
+
+  subgraph RET["在线召回"]
+    direction LR
+    Q["问题"] --> EMB2["查询向量"]
+    Q --> KW["字面关键词"]
+    VDB --> VS["向量召回 Top 50"]
+    VDB --> KS["关键词召回 Top 50"]
+    EMB2 --> VS
+    KW --> KS
+    VS --> RRF["RRF 融合<br/>1/(60+rank)"]
+    KS --> RRF
+  end
+
+  subgraph ANS["证据与回答"]
+    direction LR
+    RRF --> RR["可解释重排<br/>词项覆盖 · 标题 · 原排名"]
+    RR --> EC["预算内证据构建<br/>S1 / S2 引用"]
+    EC --> GEN["模型生成<br/>answer + evidenceSufficient"]
+    GEN --> VC{"引用编号校验"}
+    VC -->|通过| OUT["answered<br/>+ 引用来源"]
+    VC -->|失败| BAD["invalid_citations"]
+    EC -->|预算内无证据| REFUSE["insufficient_evidence<br/>不调用模型"]
+  end
+```
+
+[SVG](diagrams/rag-flow.svg) · [PNG](diagrams/rag-flow.png) · [Mermaid 源文件](diagrams/rag-flow.mmd)
+
+#### 长期记忆数据流
+
+作用域来自工作区规范绝对路径的 SHA-256；召回文本只进入当轮临时上下文，不写入对话历史。
+
+```mermaid
+%%{init: {"theme": "neutral", "flowchart": {"curve": "basis", "nodeSpacing": 40, "rankSpacing": 55, "wrappingWidth": 300}}}%%
+flowchart LR
+    W["工作区 realpath"] --> H["sha256"] --> S["scopeId"]
+    S --> RM["RetrievalMemory<br/>(Core)"]
+    CMD["记忆命令<br/>/remember<br/>/update-memory<br/>/forget"] --> RM
+    Q["每轮用户输入"] --> RM
+    RM --> EMB["OllamaEmbeddingProvider"]
+    RM --> MS["PostgresMemoryStore"]
+    MS --> T[("agent_memories")]
+    RM -. 召回文本 .-> CTX["当轮临时上下文<br/>不写入历史"]
+```
+
+[SVG](diagrams/memory-flow.svg) · [PNG](diagrams/memory-flow.png) · [Mermaid 源文件](diagrams/memory-flow.mmd)
+
+#### 部署形态
+
+当前是单机单进程，没有 Web 或 HTTP API 服务：
+
+```text
+┌──────────────── Node.js 26 单进程 ────────────────┐
+│ CLI → AgentSession → AgentRunner → Provider/Tools │
+└──────┬──────────────┬──────────────┬──────────────┘
+       │ HTTP         │ TCP          │ fs / child_process
+       ▼              ▼              ▼
+   Ollama        PostgreSQL      工作区 / Git
+ 127.0.0.1:11434  (Docker)       .agent/traces
+```
+
 ## 4. Day 1 实际目录
 
 ```text

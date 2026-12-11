@@ -1,0 +1,32 @@
+%%{init: {"theme": "neutral", "flowchart": {"curve": "basis", "nodeSpacing": 40, "rankSpacing": 60, "wrappingWidth": 280}}}%%
+flowchart TB
+  subgraph ING["离线入库"]
+    direction LR
+    DOC["Markdown / TXT"] --> IG["code-agent<br/>工作区路径校验"]
+    IG --> PARSE["core<br/>解析 · 分块 · 文档身份"]
+    PARSE --> EMB1["Ollama Embedding"]
+    EMB1 --> VDB[("pgvector<br/>document / chunk")]
+  end
+
+  subgraph RET["在线召回"]
+    direction LR
+    Q["问题"] --> EMB2["查询向量"]
+    Q --> KW["字面关键词"]
+    VDB --> VS["向量召回 Top 50"]
+    VDB --> KS["关键词召回 Top 50"]
+    EMB2 --> VS
+    KW --> KS
+    VS --> RRF["RRF 融合<br/>1/(60+rank)"]
+    KS --> RRF
+  end
+
+  subgraph ANS["证据与回答"]
+    direction LR
+    RRF --> RR["可解释重排<br/>词项覆盖 · 标题 · 原排名"]
+    RR --> EC["预算内证据构建<br/>S1 / S2 引用"]
+    EC --> GEN["模型生成<br/>answer + evidenceSufficient"]
+    GEN --> VC{"引用编号校验"}
+    VC -->|通过| OUT["answered<br/>+ 引用来源"]
+    VC -->|失败| BAD["invalid_citations"]
+    EC -->|预算内无证据| REFUSE["insufficient_evidence<br/>不调用模型"]
+  end

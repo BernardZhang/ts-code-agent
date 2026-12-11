@@ -1,0 +1,15 @@
+- generic [ref=e2]:
+  - banner [ref=e3]:
+    - strong [ref=e4]:
+      - generic [ref=e5]: ">_"
+      - text: ts-code-agent
+    - generic [ref=e6]: 本机 Host · PC Web
+  - generic [ref=e7]:
+    - generic [ref=e8]:
+      - paragraph [ref=e9]: 工作台 / 本地任务
+      - heading "代码任务审阅" [level=1] [ref=e10]
+    - generic [ref=e11]:
+      - text: 任务
+      - combobox "任务" [ref=e12]:
+        - option "review-fixture" [selected]
+  - main [ref=e13]: 正在读取任务与候选…
