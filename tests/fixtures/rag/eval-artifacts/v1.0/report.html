@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG 检索问答基线评测分析报告</title>
+<style>
+:root{
+  --ink:#14201d; --ink2:#3f4b47; --ink3:#6f7a76;
+  --green:#0e5b52; --green-l:#e7efec; --amber:#c07a12; --amber-l:#f7efe0;
+  --paper:#fbfaf7; --line:#e0dcd2; --grid:#efece4; --card:#fff;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  font-size:15px;line-height:1.75;-webkit-text-size-adjust:100%}
+h1,h2,h3,.serif{font-family:"Songti SC","Noto Serif SC",Georgia,serif}
+.wrap{max-width:1060px;margin:0 auto;padding:0 28px}
+header.top{position:sticky;top:0;z-index:20;background:rgba(251,250,247,.93);
+  backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header.top .wrap{display:flex;align-items:center;gap:20px;height:52px;overflow-x:auto}
+header.top .brand{font-weight:700;font-size:13px;color:var(--green);letter-spacing:.06em;white-space:nowrap}
+header.top a{color:var(--ink3);text-decoration:none;font-size:12.5px;white-space:nowrap}
+header.top a:hover{color:var(--green)}
+.hero{padding:62px 0 40px;border-bottom:1px solid var(--line)}
+.eyebrow{font-size:12px;letter-spacing:.18em;color:var(--amber);margin:0 0 14px}
+h1{font-size:44px;line-height:1.24;margin:0 0 18px;letter-spacing:-.01em}
+.lede{font-size:16.5px;color:var(--ink2);max-width:780px;margin:0 0 22px}
+.meta{font-size:12.5px;color:var(--ink3);display:flex;flex-wrap:wrap;gap:8px 20px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);
+  border:1px solid var(--line);margin:40px 0 0}
+.kpi{background:var(--card);padding:20px 20px 18px}
+.kpi .v{font-size:31px;font-weight:700;line-height:1.1;color:var(--green);letter-spacing:-.5px}
+.kpi .v small{font-size:14px;font-weight:500;margin-left:2px;letter-spacing:0}
+.kpi .k{font-size:12.5px;color:var(--ink3);margin-top:7px}
+.kpi .n{font-size:11.5px;color:#98a19d;margin-top:3px;line-height:1.5}
+section{padding:56px 0 10px;border-bottom:1px solid var(--line);scroll-margin-top:64px}
+section:last-of-type{border-bottom:0}
+h2{font-size:13px;letter-spacing:.16em;color:var(--amber);margin:0 0 8px;font-weight:600;font-family:inherit}
+h3{font-size:27px;line-height:1.35;margin:0 0 18px}
+h4{font-size:16.5px;font-weight:600;margin:34px 0 10px;color:var(--green)}
+p{margin:0 0 14px;color:var(--ink2)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:22px 24px 16px;margin:22px 0}
+.card .cap{font-size:12.5px;color:var(--ink3);margin:0 0 6px}
+.chart{width:100%;position:relative}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--ink2);margin:8px 0 14px}
+.legend button{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:7px;
+  padding:3px 8px;border-radius:6px;color:var(--ink2)}
+.legend button:hover{background:#f2efe8}
+.legend button.off{color:#b3b9b5}
+.legend button.off i{opacity:.28}
+.legend i{width:11px;height:11px;border-radius:3px;display:inline-block;transition:opacity .15s}
+table{width:100%;border-collapse:collapse;margin:16px 0 6px;font-size:13.5px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--ink);background:#f4f1ea;font-size:12.5px;white-space:nowrap}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.total td{font-weight:700;background:#f9f7f2}
+ul,ol{margin:0 0 14px;padding-left:20px;color:var(--ink2)}
+li{margin:5px 0}
+.quote{border-left:3px solid var(--green);background:var(--green-l);padding:14px 18px;border-radius:0 8px 8px 0;margin:20px 0;font-size:14px;color:var(--ink2)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 32px}
+.actions{display:grid;gap:14px;margin:20px 0}
+.act{border:1px solid var(--line);border-radius:10px;padding:18px 20px;background:var(--card)}
+.act h5{margin:0 0 8px;font-size:15px}
+.act p{margin:0 0 6px;font-size:13.5px}
+.act .lbl{color:var(--ink3);font-size:12.5px;margin-right:6px}
+.act.p0{background:var(--green);border-color:var(--green)}
+.act.p0 h5{color:#fff}
+.act.p0 p,.act.p0 .lbl{color:#d8e6e2}
+footer{padding:40px 0 70px;font-size:12.5px;color:var(--ink3)}
+.foot-link{color:var(--green);text-decoration:none;border-bottom:1px solid rgba(14,91,82,.28)}
+.foot-link:hover{border-bottom-color:var(--green)}
+
+/* 图表交互 */
+.bar{transition:filter .15s,opacity .15s}
+.hit{fill:transparent;cursor:pointer}
+.chart.hovering .dim{opacity:.42}
+.tip{position:fixed;z-index:60;pointer-events:none;opacity:0;transform:translateY(4px);
+  transition:opacity .12s,transform .12s;background:#16211e;color:#fff;border-radius:7px;
+  padding:8px 11px;font-size:12.5px;line-height:1.5;box-shadow:0 8px 22px rgba(0,0,0,.22);max-width:260px}
+.tip.on{opacity:1;transform:translateY(0)}
+.tip b{font-weight:600}
+.tip .row{color:#c8d6d1;font-variant-numeric:tabular-nums}
+@keyframes growX{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.grow{transform-box:fill-box;transform-origin:left center;animation:growX .6s cubic-bezier(.2,.8,.2,1) both}
+.growY{transform-box:fill-box;transform-origin:center bottom;animation:growY .6s cubic-bezier(.2,.8,.2,1) both}
+@keyframes growY{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+.fade{animation:fadeIn .5s ease-out both}
+.draw{stroke-dasharray:1;animation:draw 1s ease-out both}
+
+@media(max-width:760px){
+  h1{font-size:31px}h3{font-size:22px}.wrap{padding:0 18px}.hero{padding:44px 0 30px}
+  .kpis{grid-template-columns:repeat(2,1fr)}.kpi{padding:16px 14px 14px}
+  .grid2{grid-template-columns:1fr}table{font-size:12.5px}
+  .chart{overflow-x:auto}.chart svg{min-width:620px}
+}
+</style>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <span class="brand">RAG 基线评测</span>
+  <a href="#s1">结论</a><a href="#s2">数据口径</a><a href="#s3">整体表现</a>
+  <a href="#s4">检索链路</a><a href="#s5">异常象限</a><a href="#s6">失败归因</a>
+  <a href="#s7">引用与时延</a><a href="#s8">行动清单</a>
+</div></header>
+
+<div class="wrap">
+
+<div class="hero">
+  <p class="eyebrow">RETRIEVAL-AUGMENTED GENERATION · BASELINE</p>
+  <h1>RAG 检索问答<br>基线评测分析报告</h1>
+  <p class="lede">280 道题的端到端拆解：融合召回 20 条 → 重排 5 条 → 生成 + 引用校验。既看“答对多少”，也看“错在链路的哪一环”。</p>
+  <div class="meta">
+    <span>批次 2026-12-04 10:30（UTC+8）</span><span>样本 280 题 / 18 字段</span>
+    <span>判分 qwen3:8b 自动判定</span><span>报告版本 V1.0</span>
+  </div>
+  <div class="kpis">
+    <div class="kpi">
+      <div class="v">77.5<small>%</small></div>
+      <div class="k">综合正确率</div>
+      <div class="n">217 / 280 题</div>
+    </div>
+    <div class="kpi">
+      <div class="v">75.4<small>%</small></div>
+      <div class="k">重排 Top5 行级召回</div>
+      <div class="n">196 / 260 题有黄金证据</div>
+    </div>
+    <div class="kpi">
+      <div class="v">63.3<small>%</small></div>
+      <div class="k">多证据题正确率</div>
+      <div class="n">60 题中最弱的一档</div>
+    </div>
+    <div class="kpi">
+      <div class="v">11.4<small>s</small></div>
+      <div class="k">P95 查询耗时</div>
+      <div class="n">均值 7.87s / 最大 14.39s</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 01 结论 ===== -->
+<section id="s1">
+  <h2>01 结论摘要</h2>
+  <h3>短板不在“会不会说”，在“有没有拿到对的片段”</h3>
+  <p>63 条错误里 30 条直接由召回缺失引发，另有 13 条是多证据场景只拿到半份证据。重排模块本身有效（MRR 提升 48%），真正的瓶颈是它前面只召回 20 条、后面只保留 5 条的两次截断。</p>
+  <div class="quote"><strong>一句话：</strong>把重排保留数从 5 放到 8–10，并给多证据题分配证据配额，是这份基线里确定性最高的两步；继续调拒答阈值和覆盖分收益有限。</div>
+
+  <h4>命中与不命中，正确率差 51 个百分点</h4>
+  <p>重排 Top5 内含黄金片段的 196 题正确率 90.3%，未命中的 64 题只有 39.1%。命中状态对结果的区分度（AUC 0.774）明显高于重排覆盖分（AUC 0.666）。</p>
+
+  <h4>融合召回尚可，重排截断吃掉 25 道题</h4>
+  <p>融合 20 条内行级命中 85.0%，重排只留 5 条后降至 75.4%：25 题（9.6%）黄金片段在前 20 名里、却掉出了前 5。多证据题的“全证据覆盖”从 97.7% 跌到 82.3%，是这类题只有 63.3% 的直接原因。</p>
+
+  <h4>拒答不是阈值问题，是检索失败的下游表现</h4>
+  <p>8 条“该答却拒答”里，6 条黄金片段根本不在融合前 20，2 条命中后又被重排挤掉。覆盖分无法区分对错：误答 5 题覆盖分全部低于 60，过度拒答 8 题里也有 7 题低于 60，两群分数重叠。</p>
+
+  <h4>多证据题是结构性短板，引用几乎从不给全</h4>
+  <p>需要 2 条以上证据时，模型平均只引 1.4 条来源，“引用覆盖全部黄金证据”仅 7.8%（单证据题 72.4%）。生成侧默认“一条来源就够回答”。</p>
+</section>
+
+<!-- ===== 02 数据与口径 ===== -->
+<section id="s2">
+  <h2>02 数据与方法</h2>
+  <h3>280 题、三类题型、行级命中口径</h3>
+  <table>
+    <thead><tr><th>维度</th><th>取值</th><th class="num">数量</th><th class="num">占比</th></tr></thead>
+    <tbody>
+      <tr><td>题型</td><td>direct 单点事实</td><td class="num">200</td><td class="num">71.4%</td></tr>
+      <tr><td>题型</td><td>multi_evidence 多证据</td><td class="num">60</td><td class="num">21.4%</td></tr>
+      <tr><td>题型</td><td>unanswerable 不可答</td><td class="num">20</td><td class="num">7.1%</td></tr>
+      <tr><td>预期状态</td><td>answered / insufficient_evidence</td><td class="num">260 / 20</td><td class="num">92.9% / 7.1%</td></tr>
+      <tr><td>黄金证据</td><td>1 条 / 2 条 / 3 条 / 4 条</td><td class="num">193 / 52 / 14 / 1</td><td class="num">69.0% / 18.6% / 5.0% / 0.4%</td></tr>
+    </tbody>
+  </table>
+  <p>行级命中：黄金证据的「文件:行号」是否落在某个检索块的「起始行–结束行」区间内，取最早命中的名次。<strong>行级 Recall@K 不是正确率上限</strong> —— 命中会答错，未命中也可能答对。</p>
+
+  <div class="card">
+    <p class="cap">命中 × 答对（260 道可答题）｜分母统一后，可答题正确率为 77.7%｜悬停查看分段数值</p>
+    <div class="chart" id="c-hit"></div>
+  </div>
+
+  <p>两组反向偏差恰好抵消：命中 196 题里 177 对 19 错，未命中 64 题里 25 对 39 错，答对 202 比命中 196 多出的 6 题正是 25 − 19。所以“召回率低于正确率”不是统计错误，是两组样本的方向相反。</p>
+</section>
+
+<!-- ===== 03 整体表现 ===== -->
+<section id="s3">
+  <h2>03 整体表现</h2>
+  <h3>状态判对 94.3%，内容对 77.5%</h3>
+  <p>状态一致率说明“该答还是该拒”的宏观判断基本可靠；内容正确率才是真实水位。两者之间的 47 条是“状态判对但内容错”，占全部错误的 74.6%。</p>
+  <div class="card">
+    <p class="cap">分题型表现（柱状）｜点击图例可单独看某一组</p>
+    <div class="legend" id="lg-type"></div>
+    <div class="chart" id="c-type"></div>
+  </div>
+
+  <h4>状态判定的两端错误共 16 条</h4>
+  <table>
+    <thead><tr><th>错误方式</th><th class="num">条数</th><th>根因</th></tr></thead>
+    <tbody>
+      <tr><td>该答却拒答</td><td class="num">8</td><td>6 条黄金片段不在融合前 20，2 条被重排挤出前 5</td></tr>
+      <tr><td>不该答却作答</td><td class="num">5</td><td>覆盖分最高仅 57，低置信场景仍生成带细节答案</td></tr>
+      <tr><td>引用校验拦截</td><td class="num">3</td><td>引用编号无对应片段，校验层拦截，未输出脏答案</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ===== 04 检索链路 ===== -->
+<section id="s4">
+  <h2>04 检索链路诊断</h2>
+  <h3>重排提升了排序，也吃掉了覆盖</h3>
+  <div class="card">
+    <p class="cap">260 道可答题的逐级损耗｜悬停查看每级留存率</p>
+    <div class="chart" id="c-funnel"></div>
+  </div>
+
+  <div class="card">
+    <p class="cap">行级 Recall@K｜鼠标移到数据点查看每个 K 的准确值</p>
+    <div class="legend" id="lg-recall"></div>
+    <div class="chart" id="c-recall"></div>
+  </div>
+  <table>
+    <thead><tr><th>指标</th><th class="num">融合 Top20</th><th class="num">重排 Top5</th><th class="num">变化</th></tr></thead>
+    <tbody>
+      <tr><td>行级 Recall@1</td><td class="num">25.0%</td><td class="num">50.0%</td><td class="num">+25.0pp</td></tr>
+      <tr><td>行级 MRR</td><td class="num">0.406</td><td class="num">0.600</td><td class="num">+47.8%</td></tr>
+      <tr><td>文档级 Recall@1</td><td class="num">53.8%</td><td class="num">64.6%</td><td class="num">+10.8pp</td></tr>
+      <tr><td>文档级 Recall@5</td><td class="num">89.2%</td><td class="num">93.1%</td><td class="num">+3.9pp</td></tr>
+      <tr class="total"><td>多证据全证据覆盖</td><td class="num">97.7%</td><td class="num">82.3%</td><td class="num">−15.4pp</td></tr>
+    </tbody>
+  </table>
+  <p>文档级 R@5 高达 93.1%，几乎每个问题都能找到文件；痛点在<strong>块粒度</strong> —— 同一文档的多个段落竞争有限的 5 个名额。融合第 1 名仍有 2 题被重排挤出前 5，融合 6–20 名区间另有 52 道题被重排救回。</p>
+
+  <div class="card">
+    <p class="cap">黄金段落在融合结果里的名次分布（260 题）｜前 20 名之外还有 39 题</p>
+    <div class="chart" id="c-rank"></div>
+  </div>
+
+  <h4>文档层面的薄弱点</h4>
+  <div class="card">
+    <p class="cap">各文档 Top1 / Top5 命中率｜按相关题数从多到少排列，悬停看相关题数与正确率</p>
+    <div class="legend" id="lg-doc"></div>
+    <div class="chart" id="c-doc"></div>
+  </div>
+
+  <table>
+    <thead><tr><th>文档</th><th class="num">相关题</th><th class="num">文档级 R@1</th><th class="num">正确率</th><th>观察</th></tr></thead>
+    <tbody>
+      <tr><td>day1-verification.md</td><td class="num">17</td><td class="num">17.6%</td><td class="num">47.1%</td><td>切分过碎、标题弱，很难排第一</td></tr>
+      <tr><td>rag-answer.md</td><td class="num">20</td><td class="num">35.0%</td><td class="num">60.0%</td><td>能召回，同类块挤占 Top5 名额</td></tr>
+      <tr><td>day-06-plan.md</td><td class="num">18</td><td class="num">44.4%</td><td class="num">66.7%</td><td>单块承载多组要点</td></tr>
+      <tr><td>day-02.md</td><td class="num">25</td><td class="num">60.0%</td><td class="num">68.0%</td><td>与 day-03 / day-05 高度相似</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ===== 05 异常象限 ===== -->
+<section id="s5">
+  <h2>05 异常象限</h2>
+  <h3>命中却错 19 条，未命中却对 25 条</h3>
+  <p>这两个象限经常被误读成统计矛盾。拆开看，各自有明确的机制，而且是两类完全不同的问题。</p>
+
+  <div class="grid2">
+    <div>
+      <h4>象限 A：命中黄金证据却答错</h4>
+      <p>19 条中 15 条需要 2 条以上证据。按引用完整度归类后，<strong>没有一条把全部黄金证据引用完</strong>。</p>
+      <table>
+        <thead><tr><th>归因</th><th class="num">条数</th></tr></thead>
+        <tbody>
+          <tr><td>证据齐全但只引一片</td><td class="num">5</td></tr>
+          <tr><td>证据齐全却整块引错</td><td class="num">4</td></tr>
+          <tr><td>证据缺口 + 只引一片</td><td class="num">3</td></tr>
+          <tr><td>证据缺口 + 引错块</td><td class="num">5</td></tr>
+          <tr><td>引用校验拦截（非内容错）</td><td class="num">2</td></tr>
+        </tbody>
+      </table>
+      <p style="font-size:13.5px">典型如 #23：两个黄金块（README 123 行、126 行）都在前 5，却只引了 120–124，漏掉含 126 行的那块，于是把“取消的这一轮不进历史”答成了相反结论。</p>
+    </div>
+    <div>
+      <h4>象限 B：未命中黄金证据却答对</h4>
+      <p>25 条里 18 条有同一文件的其他段落进入前 5，属于标注单点化带来的假阴性。</p>
+      <table>
+        <thead><tr><th>归因</th><th class="num">条数</th></tr></thead>
+        <tbody>
+          <tr><td>同文件其他等价段落进前 5</td><td class="num">18</td></tr>
+          <tr><td>融合前 5 却被重排淘汰</td><td class="num">5</td></tr>
+          <tr><td>跨文档冗余 / 常识可推</td><td class="num">2</td></tr>
+        </tbody>
+      </table>
+      <p style="font-size:13.5px">5 条重排漏杀是真实风险：#143、#159、#174、#217、#254 本轮侥幸答对，换一批题就会变成错误。</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <p class="cap">多证据题按证据完整性看正确率（103 题）｜颜色越深证据越齐</p>
+    <div class="chart" id="c-grade"></div>
+  </div>
+  <p>这条梯度是全文最该记住的一组数字：证据全齐 77.8%，只命中一部分 69.4%，全部未命中 44.4%。<strong>“命中”要按“覆盖全部黄金块”计，而不是“命中一条”。</strong></p>
+</section>
+
+<!-- ===== 06 失败归因 ===== -->
+<section id="s6">
+  <h2>06 失败归因</h2>
+  <h3>63 条错误，三分之二源于证据不全</h3>
+  <div class="card">
+    <p class="cap">按首个可归因环节归类，不重复计数｜悬停查看占比与归属环节</p>
+    <div class="chart" id="c-fail"></div>
+  </div>
+  <p>检索缺失 30 条与关键事实遗漏 13 条合计占 68%，两者其实是同一件事的两端：前者是片段没进来，后者是片段进来但没被用全。</p>
+  <h4>三个典型案例</h4>
+  <ul>
+    <li><strong>#27 检索缺失 → 数值张冠李戴。</strong>问文件读取与代码搜索的默认上限，答“10 次模型请求”，标准答案是 64KiB；黄金片段不在前 5，模型用语义相近的段落填了空。</li>
+    <li><strong>#253 多证据只给半份。</strong>问题同时问融合规则与同分排序，命中部分黄金后只答前半，漏掉 RRF 公式与同分排序。</li>
+    <li><strong>#280 低置信仍作答。</strong>文档里不存在“学习路线第 18 项精确分钟累计投入”，最高覆盖分仅 54，系统仍生成带引用的结论。</li>
+  </ul>
+</section>
+
+<!-- ===== 07 引用与时延 ===== -->
+<section id="s7">
+  <h2>07 引用质量与时延</h2>
+  <h3>引用条数不随证据需求增长</h3>
+  <div class="card">
+    <p class="cap">按证据条数看引用覆盖｜柱高为覆盖率，悬停看题数口径</p>
+    <div class="legend" id="lg-cite"></div>
+    <div class="chart" id="c-cite"></div>
+  </div>
+
+  <table>
+    <thead><tr><th>证据数</th><th class="num">题数</th><th class="num">平均引用</th><th class="num">覆盖任一</th><th class="num">覆盖全部</th></tr></thead>
+    <tbody>
+      <tr><td>1 条</td><td class="num">193</td><td class="num">1.01</td><td class="num">72.4%</td><td class="num">72.4%</td></tr>
+      <tr><td>2 条</td><td class="num">52</td><td class="num">1.40</td><td class="num">—</td><td class="num">10.0%</td></tr>
+      <tr class="total"><td>3–4 条</td><td class="num">15</td><td class="num">1.27</td><td class="num">—</td><td class="num">0.0%</td></tr>
+    </tbody>
+  </table>
+  <p>编号校验生效，3 条非法引用全部被拦截、没有污染输出；但“引了相邻块”的情况普遍存在，断言并没有被块内文本支撑。</p>
+
+  <h4>时延由生成主导</h4>
+  <div class="card">
+    <p class="cap">查询耗时分布（280 题，按 1s 分桶）｜峰值落在 7–9s 之间</p>
+    <div class="chart" id="c-lat"></div>
+  </div>
+  <div class="card">
+    <p class="cap">答案字数 × 查询耗时｜一个点是一道题，颜色为题型；r = 0.70</p>
+    <div class="chart" id="c-scat"></div>
+  </div>
+  <p>耗时与答案字数相关系数 <strong>0.70</strong>，与检索命中与否弱相关；判错题平均 8.33s，高于判对题的 7.74s。压时延要动生成长度、流式首字与并发，动召回几乎没有收益。</p>
+</section>
+
+<!-- ===== 08 行动清单 ===== -->
+<section id="s8">
+  <h2>08 行动清单</h2>
+  <h3>先动截断与配额，再谈阈值</h3>
+  <div class="actions">
+    <div class="act p0">
+      <h5>P0 · 重排保留数 5 → 8–10，合并同文档相邻块</h5>
+      <p><span class="lbl">依据</span>融合 Top20 命中 85.0%，重排 5 条掉到 75.4%，25 题被截断误伤</p>
+      <p><span class="lbl">预期</span>行级召回升至约 81%，整体正确率 77.5% → 约 80%，代价是上下文增加 2–4k token</p>
+    </div>
+    <div class="act p0">
+      <h5>P0 · 多证据题：子问题分解 + 证据配额</h5>
+      <p><span class="lbl">做法</span>按“、/分别/各”拆分 2–3 个子查询，各自分配证据名额，断言数不超过引用数</p>
+      <p><span class="lbl">预期</span>多证据题 63.3% → 75% 以上，整体 +2.5pp</p>
+    </div>
+    <div class="act">
+      <h5>P1 · 引用校验升级为句级断言支撑</h5>
+      <p><span class="lbl">依据</span>命中却错的 19 条里，完整引用全部黄金证据的为 0 条</p>
+      <p><span class="lbl">预期</span>引用全对率 55.8% → 70% 以上</p>
+    </div>
+    <div class="act">
+      <h5>P1 · 弱召回文档重构切块</h5>
+      <p><span class="lbl">对象</span>day1-verification、rag-answer、day-06-plan，按小节切 8–15 行并带父标题</p>
+      <p><span class="lbl">预期</span>覆盖 55 道题，Top1 每提升 10pp，整体 +1.5–2pp</p>
+    </div>
+    <div class="act">
+      <h5>P1 · 拒答改为双判据</h5>
+      <p><span class="lbl">做法</span>候选片段是否含问句实体 + 答案关键实体能否在证据中找到，两者同时不满足才拒答</p>
+      <p><span class="lbl">预期</span>状态一致率 94.3% → 97% 以上</p>
+    </div>
+    <div class="act">
+      <h5>P2 · 时延治理与人工标注</h5>
+      <p><span class="lbl">做法</span>分题型设答案长度上限、优化流式首字；抽检 80 道评估判分一致率，固化回归集</p>
+      <p><span class="lbl">预期</span>P95 从 11.4s 降到 9s 以内，拿到 77.5% 的置信区间</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 09 局限 ===== -->
+<section id="s9">
+  <h2>09 结论与局限</h2>
+  <h3>结论可信，但都建立在自动判分之上</h3>
+  <table>
+    <thead><tr><th>结论</th><th>支撑</th><th>置信度</th></tr></thead>
+    <tbody>
+      <tr><td>瓶颈在检索侧而非生成侧</td><td>30 / 63 归因召回；命中与未命中 90.3% vs 39.1%</td><td>高</td></tr>
+      <tr><td>重排有效但截断过紧</td><td>MRR 0.406 → 0.600；R@5 比 R@20 低 9.6pp</td><td>高</td></tr>
+      <tr><td>多证据是系统性短板</td><td>63.3% 正确率，82.3% 全证据覆盖，7.8% 全引用</td><td>高</td></tr>
+      <tr><td>拒答边界无有效阈值</td><td>两端错误样本覆盖分高度重叠</td><td>中</td></tr>
+      <tr><td>时延由生成主导</td><td>耗时与答案字数 r=0.70</td><td>高</td></tr>
+      <tr><td>不可答题表现尚可</td><td>20 题中 15 题正确拒答</td><td>低（样本小）</td></tr>
+    </tbody>
+  </table>
+  <h4>分析局限</h4>
+  <ol>
+    <li>全部由 qwen3:8b 自动判分，无人工复核，77.5% 存在未知偏差。</li>
+    <li>行级命中只校验行号区间重叠，未校验块文本是否真含答案，可能轻微高估召回。</li>
+    <li>无重排 Top10 实测，P0 的 8–10 条收益由融合曲线外推，需实验验证。</li>
+    <li>单批次单模型单次运行，无法分离随机波动。</li>
+    <li>只有端到端耗时，没有分段耗时，“生成主导”属相关性推断。</li>
+  </ol>
+</section>
+
+<footer>
+  数据来源：rag-baseline-2026-12-04T02-30-31.382Z-27820.csv（280 条）<br>
+  配套明细表：<a class="foot-link" href="https://feishu.doubao.com/sheets/Tfw3sa5bAhuMnntCwwycDTT8n9c" target="_blank" rel="noopener">《RAG基线评测分析表》· 六张子表（总览指标 / 分类表现 / 检索质量 / 文档召回 / 失败清单 / 全量明细）</a><br>
+  图表为原生 SVG 绘制（约 9KB 脚本），无第三方图表库，页面自包含。
+</footer>
+
+</div>
+
+<script>
+window.__DATA__ = {"hist":{"x":["4k","5k","6k","7k","8k","9k","10k","11k","12k","13k","14k"],"y":[5,25,63,67,67,25,8,10,7,2,1]},"scat":[[52,9678,"direct"],[103,5070,"direct"],[41,6126,"direct"],[77,8600,"direct"],[40,5041,"direct"],[44,5744,"direct"],[51,6996,"direct"],[39,7262,"direct"],[113,8652,"direct"],[39,7549,"direct"],[56,6469,"direct"],[52,6955,"direct"],[59,6005,"direct"],[70,7700,"direct"],[49,7072,"direct"],[88,7465,"direct"],[75,7132,"direct"],[75,6350,"direct"],[54,6215,"direct"],[61,8524,"direct"],[89,6420,"direct"],[66,6396,"direct"],[60,8432,"direct"],[136,7615,"direct"],[115,7428,"direct"],[69,7957,"direct"],[116,8076,"direct"],[153,10086,"direct"],[87,8818,"multi_evidence"],[14,5635,"unanswerable"],[14,6558,"unanswerable"],[79,7978,"unanswerable"],[46,5867,"direct"],[14,4812,"direct"],[35,5444,"direct"],[39,6788,"direct"],[33,5556,"direct"],[51,7309,"direct"],[107,9354,"direct"],[34,7646,"direct"],[21,5682,"direct"],[33,5065,"direct"],[27,6951,"direct"],[14,8202,"direct"],[27,7456,"direct"],[35,8540,"direct"],[28,7893,"direct"],[33,6108,"direct"],[23,8134,"direct"],[62,8716,"direct"],[97,7969,"direct"],[56,8337,"direct"],[31,8190,"direct"],[79,9832,"direct"],[58,6807,"direct"],[72,8003,"direct"],[77,6251,"direct"],[55,8467,"direct"],[53,6611,"direct"],[26,8354,"direct"],[73,7266,"direct"],[32,7112,"direct"],[28,6103,"direct"],[55,7736,"direct"],[67,8228,"direct"],[16,8300,"direct"],[31,8391,"direct"],[99,9467,"direct"],[30,7894,"direct"],[78,9520,"direct"],[134,8930,"direct"],[28,7315,"direct"],[28,8271,"direct"],[45,8176,"direct"],[14,4772,"direct"],[50,8232,"direct"],[31,7507,"direct"],[103,8942,"direct"],[44,7911,"direct"],[103,7734,"direct"],[43,8181,"direct"],[39,7289,"direct"],[56,7072,"direct"],[179,11973,"direct"],[46,8256,"direct"],[33,6988,"direct"],[45,6337,"direct"],[36,6938,"direct"],[58,8094,"direct"],[37,5966,"direct"],[59,5662,"direct"],[31,6123,"direct"],[47,8044,"direct"],[42,6419,"direct"],[57,6453,"direct"],[14,4710,"direct"],[37,6532,"direct"],[33,6242,"direct"],[31,6673,"direct"],[53,6470,"direct"],[59,6640,"direct"],[49,6653,"direct"],[29,6373,"direct"],[32,6190,"direct"],[39,7556,"direct"],[35,6175,"direct"],[35,6657,"direct"],[44,7584,"direct"],[60,8492,"direct"],[54,8329,"direct"],[25,7153,"direct"],[82,9636,"direct"],[14,4614,"direct"],[56,8006,"direct"],[14,7559,"direct"],[54,7587,"direct"],[47,8117,"direct"],[43,7310,"direct"],[14,7994,"direct"],[44,7781,"direct"],[75,7544,"direct"],[82,8077,"direct"],[50,7154,"direct"],[41,8490,"direct"],[41,8871,"direct"],[54,9710,"direct"],[211,12238,"direct"],[28,7957,"direct"],[32,5413,"direct"],[37,8258,"direct"],[182,11094,"direct"],[27,6269,"direct"],[64,8891,"direct"],[41,5601,"direct"],[217,12854,"direct"],[107,7443,"direct"],[33,6389,"direct"],[51,7161,"direct"],[28,6341,"direct"],[154,12281,"direct"],[54,5467,"direct"],[43,6191,"direct"],[83,7097,"direct"],[51,6839,"direct"],[30,4865,"direct"],[40,7840,"direct"],[33,7031,"direct"],[47,6402,"direct"],[35,6597,"direct"],[56,9568,"direct"],[36,6932,"direct"],[58,7498,"direct"],[32,6172,"direct"],[29,6186,"direct"],[52,6411,"direct"],[28,5977,"direct"],[43,6653,"direct"],[58,7188,"direct"],[37,6836,"direct"],[44,6126,"direct"],[49,5705,"direct"],[28,5873,"direct"],[51,6792,"direct"],[72,8678,"direct"],[97,6030,"direct"],[54,5178,"direct"],[46,5960,"direct"],[68,5922,"direct"],[31,5922,"direct"],[64,5215,"direct"],[171,12332,"direct"],[24,5155,"direct"],[48,6483,"direct"],[70,6962,"direct"],[43,7785,"direct"],[24,6150,"direct"],[16,7520,"direct"],[31,7755,"direct"],[32,6014,"direct"],[41,7902,"direct"],[92,8384,"direct"],[28,7486,"direct"],[46,9467,"direct"],[34,8763,"direct"],[36,8130,"direct"],[28,8480,"direct"],[106,8769,"direct"],[140,12254,"direct"],[45,9957,"direct"],[34,7675,"direct"],[65,8472,"direct"],[41,8327,"direct"],[88,9067,"direct"],[47,8804,"direct"],[31,8251,"direct"],[31,7639,"direct"],[41,6976,"direct"],[36,8785,"direct"],[33,8475,"direct"],[50,8993,"direct"],[74,9198,"direct"],[14,8859,"direct"],[41,8203,"direct"],[49,8708,"direct"],[124,9660,"multi_evidence"],[59,9247,"multi_evidence"],[10,13452,"multi_evidence"],[153,11350,"multi_evidence"],[178,12081,"multi_evidence"],[76,7806,"multi_evidence"],[163,12579,"multi_evidence"],[195,14389,"multi_evidence"],[63,9081,"multi_evidence"],[99,10106,"multi_evidence"],[66,7725,"multi_evidence"],[194,10665,"multi_evidence"],[94,8367,"multi_evidence"],[165,10599,"multi_evidence"],[63,8333,"multi_evidence"],[92,8314,"multi_evidence"],[215,10139,"multi_evidence"],[32,6182,"multi_evidence"],[179,11103,"multi_evidence"],[119,9786,"multi_evidence"],[170,10554,"multi_evidence"],[110,9551,"multi_evidence"],[24,7107,"multi_evidence"],[218,11973,"multi_evidence"],[116,9003,"multi_evidence"],[80,9119,"multi_evidence"],[283,13778,"multi_evidence"],[184,11268,"multi_evidence"],[187,11422,"multi_evidence"],[76,8674,"multi_evidence"],[83,9286,"multi_evidence"],[71,7293,"multi_evidence"],[243,11978,"multi_evidence"],[10,7923,"multi_evidence"],[94,7883,"multi_evidence"],[103,10224,"multi_evidence"],[83,9467,"multi_evidence"],[42,8717,"multi_evidence"],[80,6952,"multi_evidence"],[144,9859,"multi_evidence"],[146,11021,"multi_evidence"],[57,6969,"multi_evidence"],[121,7596,"multi_evidence"],[71,7356,"multi_evidence"],[101,7908,"multi_evidence"],[10,10087,"multi_evidence"],[132,8592,"multi_evidence"],[135,8570,"multi_evidence"],[94,8577,"multi_evidence"],[104,8274,"multi_evidence"],[39,6282,"multi_evidence"],[152,9739,"multi_evidence"],[132,7950,"multi_evidence"],[132,8037,"multi_evidence"],[71,6056,"multi_evidence"],[211,11543,"multi_evidence"],[98,9300,"multi_evidence"],[98,7076,"multi_evidence"],[84,6882,"multi_evidence"],[14,8750,"unanswerable"],[51,8216,"unanswerable"],[14,6507,"unanswerable"],[14,8628,"unanswerable"],[14,7621,"unanswerable"],[14,7419,"unanswerable"],[14,8501,"unanswerable"],[14,7742,"unanswerable"],[14,5899,"unanswerable"],[14,7388,"unanswerable"],[109,9117,"unanswerable"],[14,6728,"unanswerable"],[14,7005,"unanswerable"],[63,7712,"unanswerable"],[14,5460,"unanswerable"],[14,6627,"unanswerable"],[49,8113,"unanswerable"]],"rank":[["第1名",65],["第2名",34],["第3名",29],["第4名",17],["第5名",13],["6-10名",32],["11-15名",18],["16-20名",13],["未进前20",39]],"fail":{"检索缺失":30,"关键事实遗漏":13,"状态误判-过度拒答":8,"状态误判-误答":5,"事实或数值错误":3,"状态误判-引用失效":3,"答非所问":1},"doc":[{"doc":"day1-verification.md","n":17,"r1":17.6,"r5":76.5,"acc":47.1},{"doc":"day-03.md","n":32,"r1":65.6,"r5":87.5,"acc":84.4},{"doc":"day-02.md","n":25,"r1":60.0,"r5":88.0,"acc":68.0},{"doc":"day-06-plan.md","n":18,"r1":44.4,"r5":88.9,"acc":66.7},{"doc":"day-05.md","n":32,"r1":62.5,"r5":93.8,"acc":68.8},{"doc":"rag-answer.md","n":20,"r1":35.0,"r5":95.0,"acc":60.0},{"doc":"README.md","n":41,"r1":80.5,"r5":95.1,"acc":80.5},{"doc":"trace-collector.md","n":28,"r1":82.1,"r5":96.4,"acc":82.1},{"doc":"day-04.md","n":32,"r1":71.9,"r5":96.9,"acc":87.5},{"doc":"session-cli.md","n":33,"r1":63.6,"r5":97.0,"acc":72.7},{"doc":"rag-ingestion.md","n":22,"r1":77.3,"r5":100.0,"acc":77.3},{"doc":"hybrid-search.md","n":18,"r1":61.1,"r5":100.0,"acc":83.3}]};
+</script>
+<script>
+(function(){
+  "use strict";
+  var W=880, INK='#3f4b47', SOFT='#8b948f', GRID='#efece4';
+  var TEAL='#0e5b52', TEAL_L='#2f8b7e', AMBER='#c07a12', GRAY='#b2aa9c', SAND='#d9d2c4';
+
+  var tip=document.createElement('div'); tip.className='tip'; document.body.appendChild(tip);
+  function showTip(html,x,y){
+    tip.innerHTML=html; tip.classList.add('on');
+    var r=tip.getBoundingClientRect();
+    var left=Math.min(x+14, window.innerWidth-r.width-10);
+    var tp=y-r.height-14; if(tp<8) tp=y+20;
+    tip.style.left=left+'px'; tip.style.top=tp+'px';
+  }
+  function hideTip(){ tip.classList.remove('on'); }
+  document.addEventListener('mousemove', function(e){
+    var t=(e.target && e.target.closest)? e.target.closest('[data-tip]') : null;
+    if(t) showTip(t.getAttribute('data-tip'), e.clientX, e.clientY);
+    else if(tip.classList.contains('on')) hideTip();
+  });
+  window.addEventListener('scroll', hideTip, {passive:true});
+
+  function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+  function q(s){return String(s).replace(/"/g,'&quot;');}
+  function fm(v,dec){ dec=(dec==null?1:dec); return dec===0? String(Math.round(v)) : Number(v).toFixed(dec); }
+  function row(l,v){ return '<div class="row">'+esc(l)+'：<b style="color:#fff">'+v+'</b></div>'; }
+  function niceTicks(max){
+    var raw=max/4, mag=Math.pow(10,Math.floor(Math.log(raw)/Math.LN10)), n=raw/mag, step;
+    if(n<=1)step=1; else if(n<=2)step=2; else if(n<=2.5)step=2.5; else if(n<=5)step=5; else step=10;
+    step*=mag; var t=[], v=0;
+    while(v<=max+1e-9){ t.push(+v.toFixed(6)); v+=step; }
+    return t;
+  }
+
+  /* ================= 垂直柱状图（分组 / 堆叠） ================= */
+  function colChart(id,cfg){
+    var el=document.getElementById(id);
+    var series=cfg.series, cats=cfg.cats, max=cfg.max;
+    var dec=(cfg.dec==null?1:cfg.dec), unit=cfg.unit||'%';
+    var rot=cfg.rot||0, H=cfg.height||330, ml=cfg.ml||50, mr=20;
+    var mt=cfg.mt||34, mb=rot?86:44;
+    var ticks=cfg.ticks||niceTicks(max);
+
+    function render(){
+      var vis=[]; series.forEach(function(s,j){ if(!s.off) vis.push({s:s,j:j}); });
+      if(!vis.length) vis=[{s:series[0],j:0}];
+      var multi=vis.length>1 && !cfg.stacked;
+      var x0=ml, x1=W-mr, y0=mt, y1=H-mb, plotW=x1-x0, groupW=plotW/cats.length;
+      var barW=cfg.stacked? Math.min(70, groupW*0.34)
+        : (vis.length===1 ? Math.min(78, groupW*0.36) : Math.min(46, groupW*0.72/vis.length));
+      var gap=Math.min(8, barW*0.18);
+      var s='<svg viewBox="0 0 '+W+' '+H+'" role="img">';
+      ticks.forEach(function(t){
+        var y=y1-(y1-y0)*t/max;
+        s+='<line x1="'+x0+'" y1="'+y.toFixed(1)+'" x2="'+x1+'" y2="'+y.toFixed(1)+'" stroke="'+GRID+'"/>';
+        s+='<text x="'+(x0-10)+'" y="'+(y+4).toFixed(1)+'" text-anchor="end" font-size="11.5" fill="'+SOFT+'">'+fm(t,cfg.tickDec!=null?cfg.tickDec:(max<=10?1:0))+'</text>';
+      });
+      s+='<line x1="'+x0+'" y1="'+y1+'" x2="'+x1+'" y2="'+y1+'" stroke="#ded9cf"/>';
+
+      cats.forEach(function(cat,i){
+        var cx=x0+groupW*(i+0.5);
+        if(cfg.stacked){
+          var base=y1, total=0;
+          var parts=[];
+          vis.forEach(function(p){
+            var v=series[p.j].data[i]; if(v==null) return;
+            total+=v; parts.push({name:series[p.j].name, v:v, color:series[p.j].color});
+            var h=(y1-y0)*v/max, by=base-h;
+            s+='<rect class="bar fade" x="'+(cx-barW/2).toFixed(1)+'" y="'+by.toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+h.toFixed(1)+'" fill="'+series[p.j].color+'" style="animation-delay:'+(i*70)+'ms"/>';
+            if(h>24){
+              var segLight=(series[p.j].color===SAND);
+              s+='<text x="'+cx.toFixed(1)+'" y="'+(by+h/2+4).toFixed(1)+'" text-anchor="middle" font-size="12.5" fill="'+(segLight?'#6b5a33':'#fff')+'" pointer-events="none">'+fm(v,dec)+unit+'</text>';
+            }
+            base=by;
+          });
+          var tt='<b>'+esc(cat)+'</b>'+row('合计', fm(total,dec)+unit+'（'+fm(total/ (cfg.total||total) *100,1)+'%）');
+          parts.forEach(function(p){ tt+=row(p.name, fm(p.v,dec)+unit); });
+          s+='<rect class="hit" x="'+(cx-barW/2-6).toFixed(1)+'" y="'+y0+'" width="'+(barW+12).toFixed(1)+'" height="'+(y1-y0)+'" data-tip="'+q(tt)+'"/>';
+          s+='<text x="'+cx.toFixed(1)+'" y="'+(base-8).toFixed(1)+'" text-anchor="middle" font-size="13" font-weight="600" fill="'+INK+'">'+fm(total,dec)+unit+'</text>';
+        } else {
+          var clusterW=vis.length*barW+(vis.length-1)*gap, sx=cx-clusterW/2;
+          vis.forEach(function(p,k){
+            var v=series[p.j].data[i]; if(v==null) return;
+            var h=Math.max(2,(y1-y0)*v/max), by=y1-h, bx=sx+k*(barW+gap);
+            s+='<rect class="bar growY" x="'+bx.toFixed(1)+'" y="'+by.toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="3" fill="'+series[p.j].color+'" style="animation-delay:'+(i*60+k*70)+'ms"/>';
+            var light=(series[p.j].color===SAND||series[p.j].color==='#b9d3cc');
+            var labCol=cfg.darkLabel?INK:(light?'#7b7263':series[p.j].color);
+            s+='<text x="'+(bx+barW/2).toFixed(1)+'" y="'+(by-7).toFixed(1)+'" text-anchor="middle" font-size="12.5" fill="'+labCol+'" font-variant-numeric="tabular-nums" pointer-events="none">'+fm(v,dec)+unit+'</text>';
+            var tt='<b>'+esc(cat)+'</b>'+row(series[p.j].name, fm(v,dec)+unit);
+            if(cfg.extra && cfg.extra[i]) tt+=cfg.extra[i];
+            s+='<rect class="hit" x="'+(bx-4).toFixed(1)+'" y="'+y0+'" width="'+(barW+8).toFixed(1)+'" height="'+(y1-y0)+'" data-tip="'+q(tt)+'"/>';
+          });
+        }
+        var ly=y1+18, anchor='middle';
+        if(rot){ s+='<text x="'+cx.toFixed(1)+'" y="'+ly+'" text-anchor="end" font-size="12" fill="'+SOFT+'" transform="rotate('+rot+' '+cx.toFixed(1)+' '+ly+')">'+esc(cat)+'</text>'; }
+        else { s+='<text x="'+cx.toFixed(1)+'" y="'+ly+'" text-anchor="middle" font-size="12.5" fill="'+SOFT+'">'+esc(cat)+'</text>'; }
+      });
+
+      if(cfg.unitLabel) s+='<text x="'+(x0-10)+'" y="'+(y0-14)+'" text-anchor="end" font-size="11.5" fill="'+SOFT+'">'+esc(cfg.unitLabel)+'</text>';
+      s+='</svg>'; el.innerHTML=s;
+    }
+    render();
+    if(cfg.legend && series.length>1){
+      var lg=document.getElementById(cfg.legend), html='';
+      series.forEach(function(se,j){ html+='<button data-i="'+j+'"'+(se.off?' class="off"':'')+'><i style="background:'+se.color+'"></i>'+esc(se.name)+'</button>'; });
+      lg.innerHTML=html;
+      lg.onclick=function(ev){
+        var b=ev.target.closest('button'); if(!b) return;
+        var j=+b.getAttribute('data-i');
+        var on=series.filter(function(x){return !x.off;});
+        if(!series[j].off && on.length===1) return;
+        series[j].off=!series[j].off; b.classList.toggle('off',!!series[j].off); render();
+      };
+    }
+  }
+
+  /* ================= 折线（平滑 + 面积） ================= */
+  function lineChart(id,cfg){
+    var el=document.getElementById(id), cats=cfg.cats, series=cfg.series, H=cfg.height||330;
+    var ml=54, mr=104, mt=36, mb=46, x0=ml, x1=W-mr, y0=mt, y1=H-mb, maxV=cfg.max||100;
+    function px(i){ return x0+(x1-x0)*i/(cats.length-1); }
+    function py(v){ return y1-(y1-y0)*v/maxV; }
+    function smooth(pts){
+      if(pts.length<3) return 'M'+pts.map(function(p){return p[0].toFixed(1)+' '+p[1].toFixed(1);}).join(' L');
+      var d='M'+pts[0][0].toFixed(1)+' '+pts[0][1].toFixed(1);
+      for(var i=0;i<pts.length-1;i++){
+        var p0=pts[i-1]||pts[i], p1=pts[i], p2=pts[i+1], p3=pts[i+2]||p2;
+        var c1x=p1[0]+(p2[0]-p0[0])/6, c1y=p1[1]+(p2[1]-p0[1])/6;
+        var c2x=p2[0]-(p3[0]-p1[0])/6, c2y=p2[1]-(p3[1]-p1[1])/6;
+        d+=' C'+c1x.toFixed(1)+' '+c1y.toFixed(1)+' '+c2x.toFixed(1)+' '+c2y.toFixed(1)+' '+p2[0].toFixed(1)+' '+p2[1].toFixed(1);
+      }
+      return d;
+    }
+    function render(){
+      var s='<svg viewBox="0 0 '+W+' '+H+'" role="img"><defs>';
+      s+='<linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+TEAL+'" stop-opacity=".16"/><stop offset="1" stop-color="'+TEAL+'" stop-opacity="0"/></linearGradient></defs>';
+      [0,25,50,75,100].forEach(function(v){
+        s+='<line x1="'+x0+'" y1="'+py(v)+'" x2="'+x1+'" y2="'+py(v)+'" stroke="'+GRID+'"/>';
+        s+='<text x="'+(x0-10)+'" y="'+(py(v)+4)+'" text-anchor="end" font-size="11.5" fill="'+SOFT+'">'+v+'%</text>';
+      });
+      cats.forEach(function(c,i){ s+='<text x="'+px(i)+'" y="'+(y1+22)+'" text-anchor="middle" font-size="12.5" fill="'+SOFT+'">K='+c+'</text>'; });
+      series.forEach(function(se){
+        if(se.off) return;
+        var pts=[], n=0;
+        se.data.forEach(function(v,i){ if(v!=null){ pts.push([px(i),py(v)]); n=i; } });
+        if(se.area){
+          var ar=smooth(pts)+' L'+pts[pts.length-1][0].toFixed(1)+' '+y1+' L'+pts[0][0].toFixed(1)+' '+y1+' Z';
+          s+='<path d="'+ar+'" fill="url(#ga)"/>';
+        }
+        s+='<path class="draw" pathLength="1" d="'+smooth(pts)+'" fill="none" stroke="'+se.color+'" stroke-width="2.6" stroke-linecap="round" style="animation-delay:.05s"/>';
+        var lastPt=pts[pts.length-1], lastV=se.data[n];
+        se.data.forEach(function(v,i){
+          if(v==null) return;
+          s+='<circle cx="'+px(i)+'" cy="'+py(v)+'" r="4.2" fill="#fff" stroke="'+se.color+'" stroke-width="2.4"/>';
+          s+='<circle class="hit" cx="'+px(i)+'" cy="'+py(v)+'" r="15" fill="transparent" data-tip="'+q('<b>'+esc(se.name)+' · K='+cats[i]+'</b>'+row('行级召回', v.toFixed(1)+'%'))+'"/>';
+        });
+        s+='<text x="'+(lastPt[0]+11)+'" y="'+(lastPt[1]+4)+'" font-size="12.5" fill="'+se.color+'">'+esc(se.name)+' '+lastV.toFixed(1)+'%</text>';
+      });
+      if(cfg.note) s+='<text x="'+(x0+2)+'" y="'+(y0-12)+'" font-size="12" fill="'+AMBER+'">'+esc(cfg.note)+'</text>';
+      s+='</svg>'; el.innerHTML=s;
+    }
+    render();
+    if(cfg.legend){
+      var lg=document.getElementById(cfg.legend), html='';
+      series.forEach(function(se,j){ html+='<button data-i="'+j+'"'+(se.off?' class="off"':'')+'><i style="background:'+se.color+'"></i>'+esc(se.name)+'</button>'; });
+      lg.innerHTML=html;
+      lg.onclick=function(ev){
+        var b=ev.target.closest('button'); if(!b) return;
+        var j=+b.getAttribute('data-i');
+        var on=series.filter(function(x){return !x.off;});
+        if(!series[j].off && on.length===1) return;
+        series[j].off=!series[j].off; b.classList.toggle('off',!!series[j].off); render();
+      };
+    }
+  }
+
+  /* ================= 漏斗 ================= */
+  function funnelChart(id,cfg){
+    var el=document.getElementById(id), st=cfg.stages;
+    var labW=126, top=26, sh=48, gap=24, H=top+st.length*sh+(st.length-1)*gap+12;
+    var fx0=150, fx1=W-30, cx=(fx0+fx1)/2, maxW=fx1-fx0;
+    var v0=st[0].v, vn=st[st.length-1].v;
+    var cols=['#0e5b52','#256e64','#3d8177','#55948a'];
+    var ws=st.map(function(d){ return maxW*(0.32+0.62*(d.v-vn)/(v0-vn)); });
+    var s='<svg viewBox="0 0 '+W+' '+H+'" role="img">';
+    st.forEach(function(d,i){
+      var y=top+i*(sh+gap), wT=ws[i], wB=(i<st.length-1? ws[i+1] : ws[i]*0.96);
+      var pts=[[cx-wT/2,y],[cx+wT/2,y],[cx+wB/2,y+sh],[cx-wB/2,y+sh]]
+        .map(function(q){return q[0].toFixed(1)+','+q[1].toFixed(1);}).join(' ');
+      s+='<polygon class="fade" points="'+pts+'" fill="'+cols[i]+'" style="animation-delay:'+(i*70)+'ms"/>';
+      s+='<text x="'+(cx)+'" y="'+(y+sh/2+5)+'" text-anchor="middle" font-size="13.5" font-weight="600" fill="#fff" pointer-events="none">'+d.v+' 题 · '+d.pct+'</text>';
+      s+='<text x="'+(labW)+'" y="'+(y+sh/2-3)+'" text-anchor="end" font-size="12.5" fill="'+INK+'">'+esc(d.label)+'</text>';
+      s+='<text x="'+(labW)+'" y="'+(y+sh/2+15)+'" text-anchor="end" font-size="11.5" fill="'+SOFT+'">'+d.keep+'</text>';
+      s+='<polygon class="hit" points="'+pts+'" data-tip="'+q('<b>'+esc(d.label)+'</b>'+row('题数', d.v+' 题')+row('占可答题', d.pct)+row('本级留存', d.keep))+'"/>';
+      if(i<st.length-1){
+        var drop=st[i].v-st[i+1].v;
+        s+='<text x="'+cx+'" y="'+(y+sh+gap/2+4)+'" text-anchor="middle" font-size="11.5" fill="'+AMBER+'">'
+          +'↓ −'+drop+' 题 · −'+(drop/st[0].v*100).toFixed(1)+'pp</text>';
+      }
+    });
+    s+='</svg>'; el.innerHTML=s;
+  }
+
+  /* ================= 散点 ================= */
+  function scatterChart(id,cfg){
+    var el=document.getElementById(id), pts=cfg.points, H=cfg.height||340;
+    var ml=62, mr=26, mt=30, mb=50, x0=ml, x1=W-mr, y0=mt, y1=H-mb;
+    var xs=pts.map(function(p){return p[0];}), ys=pts.map(function(p){return p[1];});
+    var xMax=Math.ceil(Math.max.apply(null,xs)/20)*20, yMin=Math.floor(Math.min.apply(null,ys)/1000)*1000, yMax=Math.ceil(Math.max.apply(null,ys)/1000)*1000;
+    function px(v){ return x0+(x1-x0)*v/xMax; }
+    function py(v){ return y1-(y1-y0)*(v-yMin)/(yMax-yMin); }
+    var s='<svg viewBox="0 0 '+W+' '+H+'" role="img">';
+    for(var t=yMin;t<=yMax;t+=(yMax-yMin)/4){
+      s+='<line x1="'+x0+'" y1="'+py(t)+'" x2="'+x1+'" y2="'+py(t)+'" stroke="'+GRID+'"/>';
+      s+='<text x="'+(x0-10)+'" y="'+(py(t)+4)+'" text-anchor="end" font-size="11.5" fill="'+SOFT+'">'+(t/1000).toFixed(0)+'s</text>';
+    }
+    for(var xv=0;xv<=xMax;xv+=50){
+      s+='<text x="'+px(xv)+'" y="'+(y1+22)+'" text-anchor="middle" font-size="11.5" fill="'+SOFT+'">'+xv+'</text>';
+    }
+    s+='<text x="'+(x1)+'" y="'+(y1+42)+'" text-anchor="end" font-size="11.5" fill="'+SOFT+'">答案字数</text>';
+    var colors={'direct':TEAL,'multi_evidence':AMBER,'unanswerable':GRAY};
+    pts.forEach(function(p,idx){
+      s+='<circle class="fade" cx="'+px(p[0]).toFixed(1)+'" cy="'+py(p[1]).toFixed(1)+'" r="3.4" fill="'+colors[p[2]]+'" opacity=".72" style="animation-delay:'+(idx%40*8)+'ms;animation-duration:.4s"/>';
+    });
+    pts.forEach(function(p){
+      s+='<circle class="hit" cx="'+px(p[0]).toFixed(1)+'" cy="'+py(p[1]).toFixed(1)+'" r="7" fill="transparent" data-tip="'+q(row('答案字数', p[0]+' 字')+row('耗时', (p[1]/1000).toFixed(2)+'s')+row('题型', p[2]))+'"/>';
+    });
+    s+='</svg>'; el.innerHTML=s;
+  }
+
+  /* ================= 数据与调用 ================= */
+  var D=window.__DATA__;
+
+  colChart('c-hit',{
+    cats:['黄金段落进前 5','未进前 5'], max:200, ticks:[0,50,100,150,200], dec:0, unit:' 题', total:260, stacked:true, height:300,
+    series:[{name:'答对',data:[177,25],color:TEAL},{name:'答错',data:[19,39],color:SAND}]
+  });
+
+  colChart('c-type',{
+    cats:['direct','multi_evidence','unanswerable','合计'], max:100, dec:1, height:320, legend:'lg-type',
+    series:[{name:'内容正确率',data:[82.0,63.3,75.0,77.5],color:TEAL},
+            {name:'状态一致率',data:[96.0,95.0,75.0,94.3],color:SAND}]
+  });
+
+  funnelChart('c-funnel',{stages:[
+    {label:'可答题',v:260,pct:'100%',keep:'基准'},
+    {label:'融合前 20 命中',v:221,pct:'85.0%',keep:'85.0%'},
+    {label:'重排前 5 命中',v:196,pct:'75.4%',keep:'88.7%'},
+    {label:'命中且答对',v:177,pct:'68.1%',keep:'90.3%'}
+  ]});
+
+  lineChart('c-recall',{legend:'lg-recall',cats:[1,3,5,10,20],
+    note:'重排只取 5 条：75.4% vs 融合 Top20 的 85.0%，截断损失 −9.6pp',
+    series:[
+      {name:'融合 Top20',color:TEAL,area:true,data:[25.0,49.2,60.8,74.2,85.0]},
+      {name:'重排 Top5',color:AMBER,data:[50.0,68.8,75.4,null,null]}
+    ]});
+
+  colChart('c-rank',{
+    cats:D.rank.map(function(d){return d[0];}), max:66, dec:0, unit:' 题', height:300, rot:-24,
+    series:[{name:'题数',data:D.rank.map(function(d){return d[1];}),color:TEAL_L}],
+    extra:D.rank.map(function(d){return row('占可答题', (d[1]/260*100).toFixed(1)+'%');})
+  });
+
+  colChart('c-doc',{
+    cats:D.doc.map(function(d){return d.doc.replace('.md','');}), max:100, dec:1, height:340, mt:44, rot:-28, legend:'lg-doc',
+    series:[{name:'Top5 命中率',data:D.doc.map(function(d){return d.r5;}),color:'#b9d3cc'},
+            {name:'Top1 命中率',data:D.doc.map(function(d){return d.r1;}),color:AMBER}],
+    extra:D.doc.map(function(d){return row('相关题数', d.n+' 题')+row('正确率', d.acc+'%');})
+  });
+
+  colChart('c-grade',{
+    cats:['全部黄金块命中','部分命中','全部未命中'], max:100, dec:1, height:300,
+    series:[{name:'正确率',data:[77.8,69.4,44.4],color:TEAL}],
+    extra:[row('题数','36 题'),row('题数','49 题'),row('题数','18 题')]
+  });
+
+  // 失败归因逐条着色
+  (function(){
+    var cats=['检索缺失','关键事实遗漏','过度拒答','误答','事实或数值错误','引用失效','答非所问'];
+    var vals=[30,13,8,5,3,3,1];
+    var colors=[TEAL,TEAL_L,AMBER,AMBER,GRAY,GRAY,GRAY];
+    var el=document.getElementById('c-fail');
+    var max=32, H=320, ml=50, mr=20, mt=34, mb=44, x0=ml, x1=W-mr, y0=mt, y1=H-mb, groupW=(x1-x0)/cats.length;
+    var s='<svg viewBox="0 0 '+W+' '+H+'" role="img">';
+    niceTicks(max).forEach(function(t){
+      var y=y1-(y1-y0)*t/max;
+      s+='<line x1="'+x0+'" y1="'+y.toFixed(1)+'" x2="'+x1+'" y2="'+y.toFixed(1)+'" stroke="'+GRID+'"/>';
+      s+='<text x="'+(x0-10)+'" y="'+(y+4).toFixed(1)+'" text-anchor="end" font-size="11.5" fill="'+SOFT+'">'+t+'</text>';
+    });
+    s+='<line x1="'+x0+'" y1="'+y1+'" x2="'+x1+'" y2="'+y1+'" stroke="#ded9cf"/>';
+    cats.forEach(function(c,i){
+      var cx=x0+groupW*(i+0.5), bw=Math.min(54,groupW*0.5), h=(y1-y0)*vals[i]/max, by=y1-h;
+      s+='<rect class="bar growY" x="'+(cx-bw/2).toFixed(1)+'" y="'+by.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="3" fill="'+colors[i]+'" style="animation-delay:'+(i*70)+'ms"/>';
+      s+='<text x="'+cx.toFixed(1)+'" y="'+(by-7).toFixed(1)+'" text-anchor="middle" font-size="12.5" fill="'+INK+'">'+vals[i]+' 条</text>';
+      s+='<text x="'+cx.toFixed(1)+'" y="'+(y1+18)+'" text-anchor="middle" font-size="12" fill="'+SOFT+'">'+esc(c)+'</text>';
+      s+='<text x="'+cx.toFixed(1)+'" y="'+(y1+36)+'" text-anchor="middle" font-size="11.5" fill="'+SOFT+'">'+(vals[i]/63*100).toFixed(1)+'%</text>';
+      s+='<rect class="hit" x="'+(cx-bw/2-4).toFixed(1)+'" y="'+y0+'" width="'+(bw+8).toFixed(1)+'" height="'+(y1-y0)+'" data-tip="'+q('<b>'+esc(c)+'</b>'+row('条数', vals[i]+' 条')+row('占全部错误',''+(vals[i]/63*100).toFixed(1)+'%'))+'"/>';
+    });
+    s+='</svg>'; el.innerHTML=s;
+  })();
+
+  colChart('c-cite',{
+    cats:['1 条证据','2 条证据','3–4 条证据'], max:100, dec:1, height:300, legend:'lg-cite',
+    series:[{name:'覆盖任一黄金证据',data:[72.4,56.0,64.3],color:TEAL_L},
+            {name:'覆盖全部黄金证据',data:[72.4,10.0,0.0],color:AMBER}]
+  });
+
+  colChart('c-lat',{
+    cats:D.hist.x, max:70, dec:0, unit:' 题', height:300,
+    series:[{name:'题数',data:D.hist.y,color:TEAL_L}],
+    extra:D.hist.y.map(function(v){return row('占比',(v/280*100).toFixed(1)+'%');})
+  });
+
+  scatterChart('c-scat',{points:D.scat,height:340});
+})();
+</script>
+</body>
+</html>

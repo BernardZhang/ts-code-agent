@@ -100,13 +100,16 @@ pnpm format:check 仅报告既有 .vscode/settings.json 格式问题。
 
 ## Issue #18 自动回归对照
 
-在仓库根目录使用已入库的 `issue-18-smoke` 资料集，保持样本、索引和模型配置一致。
+在仓库根目录使用 `issue-18-v1` 资料集。版本化快照包含 README 与直接链接的 12 份本地文档，保留原有相对路径。配置 PostgreSQL 和 Ollama Embedding 后，初始化脚本会先校验每份文件的 SHA-256，再创建表并逐份导入。重复运行会替换同一资料集内相同文档和模型的片段。可用 `pnpm rag:init --check` 离线校验快照。
 
 ```bash
 pnpm build
+pnpm rag:init
 pnpm rag:eval baseline
 pnpm rag:eval optimized --rewrite-query
 ```
+
+题库有 280 道题，包括 200 道单文档直接问答、60 道跨文档多证据问答和 20 道不可回答题。每道可回答题包含期望回答和快照行号，跨文档题为各段证据记录来源路径。可以用 `pnpm rag:case 33`、`pnpm rag:case 29` 和 `pnpm rag:case 280` 分别抽查三类题。单题命令展示实际回答和诊断，批量评测 CSV 同时包含期望回答与证据。
 
 默认使用 `qwen3:8b` 分别生成答案和评审，可用 `RAG_EVAL_MODEL` 覆盖，两次运行需使用同一个值。
 对照实验用 `--rewrite-query` 生成检索意图短语，供向量查询、关键词召回和重排使用，

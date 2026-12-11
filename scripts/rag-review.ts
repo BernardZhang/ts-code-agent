@@ -245,7 +245,11 @@ async function run(): Promise<number> {
           ? diagnostics.split('\n').at(-1) || '没有收到有效的 RAG JSON。'
           : '');
       const expected = sample.referenceRanges.map((range) =>
-        location({ ...range, sourcePath: fixture.sourcePath }),
+        location({
+          ...range,
+          sourcePath:
+            'sourcePath' in range ? range.sourcePath : fixture.sourcePath,
+        }),
       );
       const citations =
         result?.citations.map(
