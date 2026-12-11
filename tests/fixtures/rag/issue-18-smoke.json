@@ -1,18 +1,32 @@
 {
-  "corpusId": "issue-18-smoke",
+  "corpusId": "issue-18-v1",
   "sourcePath": "README.md",
   "sourceSha256": "1580b7eb78290b26fa649f42f491a5770fd934ee7cd61a5fe71478a4e02f6ee3",
+  "linkedDocumentHashes": {
+    "docs/day-06-plan.md": "dcf294070e40f1dead77670a1e22a8649c907fa738b78876ae459f64737faeb0",
+    "docs/day1-verification.md": "2027fbc847f379b4051067873a57128b6daf009412d9edf616bb5fc53cfcae31",
+    "docs/learning-roadmap.md": "d893367039cf813bc3fec5c2e8b6b9d8472adf5a0eec07b1207622a97992ff50",
+    "docs/learning/day-02.md": "35a0536c5321d6d13c241f1a9da5fb4364972fc59148e08c059df16f67fbc5f5",
+    "docs/learning/day-03.md": "22a1303397cdc87df9ebc038ea716372cb47a72067c0edf88d502c538d093e1e",
+    "docs/learning/day-04.md": "bd9a4585fb379f46038f908f0592169723d035d2a95c3d85f480f4b2c9cbe7d2",
+    "docs/learning/day-05.md": "d82b0c0de0a6382dfe8fb4f29234a3ea8dea8f44c9e0b0de7d4ab905d86a32c3",
+    "docs/learning/hybrid-search.md": "d057bb8279ce08f6906a049196bb3b35327d4da86d23bede7a18fc6ef5aaad8e",
+    "docs/learning/rag-answer.md": "658bbf3f4e9539217e98597fe1903bf57ff1ac67db2646f85ff8ddb47558b788",
+    "docs/learning/rag-ingestion.md": "c95bb84da53ea84f20fc3083fb0feaab257173fc3de03ea439f96947b8477171",
+    "docs/learning/session-cli.md": "33b7e114264a34d024e33f0fd6ca9eaab17275781c80774fc7cd72cb54e4e2d5",
+    "docs/learning/trace-collector.md": "56c84e786c185b61e1fbc4f19823e37c0f3df430ed85d77b8ec50dd1700948c7"
+  },
   "samples": [
     {
       "id": "01",
       "category": "direct",
       "question": "执行 /reset 会删除已保存的长期记忆吗？",
       "expectedStatus": "answered",
-      "expectedAnswer": "只清空会话历史和计划。长期记忆可用 /forget 删除。",
+      "expectedAnswer": "不会。/reset 清空当前会话历史和计划，已保存的长期记忆仍保留。",
       "referenceRanges": [
         {
-          "startLine": 148,
-          "endLine": 150
+          "startLine": 149,
+          "endLine": 149
         }
       ]
     },
@@ -24,8 +38,8 @@
       "expectedAnswer": "为 session 加 --no-stream，等待完整回答再显示。",
       "referenceRanges": [
         {
-          "startLine": 108,
-          "endLine": 116
+          "startLine": 112,
+          "endLine": 113
         }
       ]
     },
@@ -37,12 +51,8 @@
       "expectedAnswer": "使用 --memory。",
       "referenceRanges": [
         {
-          "startLine": 138,
-          "endLine": 140
-        },
-        {
-          "startLine": 148,
-          "endLine": 150
+          "startLine": 139,
+          "endLine": 139
         }
       ]
     },
@@ -54,7 +64,7 @@
       "expectedAnswer": "用 /update-memory test-service <新内容>。",
       "referenceRanges": [
         {
-          "startLine": 143,
+          "startLine": 145,
           "endLine": 146
         }
       ]
@@ -67,10 +77,6 @@
       "expectedAnswer": "配置 Embedding 模型的预期向量维度。",
       "referenceRanges": [
         {
-          "startLine": 249,
-          "endLine": 253
-        },
-        {
           "startLine": 336,
           "endLine": 338
         }
@@ -81,11 +87,11 @@
       "category": "direct",
       "question": "vector-init 做什么，需要什么数据库权限？",
       "expectedStatus": "answered",
-      "expectedAnswer": "显式初始化扩展和专用表，需要建表和扩展权限。",
+      "expectedAnswer": "显式创建 pgvector 扩展和 RAG 专用表，需要创建扩展和建表权限。",
       "referenceRanges": [
         {
           "startLine": 283,
-          "endLine": 286
+          "endLine": 283
         }
       ]
     },
@@ -98,7 +104,7 @@
       "referenceRanges": [
         {
           "startLine": 314,
-          "endLine": 317
+          "endLine": 314
         }
       ]
     },
@@ -107,11 +113,11 @@
       "category": "direct",
       "question": "rag-query 会重排多少个融合候选，再留下多少个构建证据？",
       "expectedStatus": "answered",
-      "expectedAnswer": "对 RRF 前 20 个重排，取前 5 个构建证据。",
+      "expectedAnswer": "对 RRF 前 20 个候选重排，再取前 5 个作为证据构建的输入。",
       "referenceRanges": [
         {
           "startLine": 340,
-          "endLine": 341
+          "endLine": 340
         }
       ]
     },
@@ -123,8 +129,8 @@
       "expectedAnswer": "--explain 写入 stderr，--json 把单行 JSON 写入 stdout。",
       "referenceRanges": [
         {
-          "startLine": 347,
-          "endLine": 351
+          "startLine": 348,
+          "endLine": 349
         }
       ]
     },
@@ -162,27 +168,27 @@
       "expectedAnswer": "返回非零退出码。",
       "referenceRanges": [
         {
-          "startLine": 239,
-          "endLine": 243
+          "startLine": 241,
+          "endLine": 241
         }
       ]
     },
     {
       "id": "13",
-      "category": "paraphrase",
+      "category": "direct",
       "question": "我按回车时上一条还没跑完，新输入会先替我排好等着吗？",
       "expectedStatus": "answered",
       "expectedAnswer": "输入会被丢弃并提示，当前任务结束后需要重新输入。",
       "referenceRanges": [
         {
-          "startLine": 120,
+          "startLine": 124,
           "endLine": 124
         }
       ]
     },
     {
       "id": "14",
-      "category": "paraphrase",
+      "category": "direct",
       "question": "我粘贴一段带缩进和空行的文字，怎样完整发给会话？",
       "expectedStatus": "answered",
       "expectedAnswer": "用 /multiline 进入多行输入，单独一行 /send 提交，空行和缩进会保留。",
@@ -195,10 +201,10 @@
     },
     {
       "id": "15",
-      "category": "paraphrase",
+      "category": "direct",
       "question": "关掉终端进程再重新打开，之前聊天的上下文还能接着用吗？",
       "expectedStatus": "answered",
-      "expectedAnswer": "当前对话历史只在进程内保存，退出后不恢复。",
+      "expectedAnswer": "普通会话历史只保存在当前进程内，退出并重开后无法接续。",
       "referenceRanges": [
         {
           "startLine": 126,
@@ -208,49 +214,49 @@
     },
     {
       "id": "16",
-      "category": "paraphrase",
-      "question": "同一个资料编号换成新版文档重新导入，老片段还会留着吗？",
+      "category": "direct",
+      "question": "在同一资料集里，把同一路径的文档更新后重新导入，旧片段还会留着吗？",
       "expectedStatus": "answered",
-      "expectedAnswer": "同一资料集内的旧片段被替换。",
+      "expectedAnswer": "旧片段会被新版片段替换。",
       "referenceRanges": [
         {
-          "startLine": 283,
-          "endLine": 286
+          "startLine": 284,
+          "endLine": 285
         }
       ]
     },
     {
       "id": "17",
-      "category": "paraphrase",
+      "category": "direct",
       "question": "向量模型名字没变，但标签背后的权重换了，旧文档向量要重新做吗？",
       "expectedStatus": "answered",
       "expectedAnswer": "应重建文档索引。",
       "referenceRanges": [
         {
-          "startLine": 288,
-          "endLine": 292
+          "startLine": 289,
+          "endLine": 290
         }
       ]
     },
     {
       "id": "18",
-      "category": "paraphrase",
+      "category": "direct",
       "question": "搜索资料时，关键词的大小写或下划线会影响字面匹配吗？",
       "expectedStatus": "answered",
       "expectedAnswer": "匹配区分大小写，下划线按普通字符处理。",
       "referenceRanges": [
         {
           "startLine": 319,
-          "endLine": 323
+          "endLine": 320
         }
       ]
     },
     {
       "id": "19",
-      "category": "paraphrase",
-      "question": "把取消信号发出去以后，一个不理会它的工具是不是立刻就停了？",
+      "category": "direct",
+      "question": "取消时，如果工具忽略 AbortSignal，它会立即停止吗？已发生的副作用会自动撤销吗？",
       "expectedStatus": "answered",
-      "expectedAnswer": "忽略 AbortSignal 的工具可能继续执行，已有副作用不会自动回滚。",
+      "expectedAnswer": "工具可能继续执行，已发生的副作用不会自动撤销。",
       "referenceRanges": [
         {
           "startLine": 90,
@@ -260,24 +266,24 @@
     },
     {
       "id": "20",
-      "category": "paraphrase",
-      "question": "想临时换回答模型，但配置文件里已经填了另一个名字，最终听谁的？",
+      "category": "direct",
+      "question": "启动 CLI 时，--model、已导出的 AGENT_MODEL 和 .env 里各有不同的回答模型，哪个会生效？",
       "expectedStatus": "answered",
-      "expectedAnswer": "命令行 --model 优先于环境变量，其次才是 .env。",
+      "expectedAnswer": "--model 生效。优先级依次是命令行 --model、已有环境变量 AGENT_MODEL、.env 中的 AGENT_MODEL。",
       "referenceRanges": [
         {
-          "startLine": 44,
-          "endLine": 52
+          "startLine": 49,
+          "endLine": 49
         },
         {
           "startLine": 60,
-          "endLine": 64
+          "endLine": 62
         }
       ]
     },
     {
       "id": "21",
-      "category": "paraphrase",
+      "category": "direct",
       "question": "我想停止本机数据库，下回打开还要保留数据，说明书建议怎么做？",
       "expectedStatus": "answered",
       "expectedAnswer": "执行 docker compose --env-file .env -f infra/compose.yaml stop，保留命名卷。",
@@ -290,27 +296,27 @@
     },
     {
       "id": "22",
-      "category": "paraphrase",
+      "category": "direct",
       "question": "如果回答声称有出处，但标了一个这轮不存在的来源编号，会发生什么？",
       "expectedStatus": "answered",
       "expectedAnswer": "返回 invalid_citations，退出码为 1，原始生成正文不输出。",
       "referenceRanges": [
         {
-          "startLine": 343,
-          "endLine": 347
+          "startLine": 346,
+          "endLine": 346
         }
       ]
     },
     {
       "id": "23",
-      "category": "multi_evidence",
-      "question": "会话运行中按 Ctrl+C 会怎样？刚取消的这一轮会进历史吗？",
+      "category": "direct",
+      "question": "会话运行中按 Ctrl+C 会怎样？取消后能继续提问吗，刚取消的这一轮会进历史吗？",
       "expectedStatus": "answered",
-      "expectedAnswer": "按 Ctrl+C 取消任务，收尾后可继续。被取消的轮次不入历史，之前成功历史保留。",
+      "expectedAnswer": "当前任务会取消，收尾后可以继续提问。被取消的轮次不会写入历史，之前成功的历史仍保留。",
       "referenceRanges": [
         {
-          "startLine": 122,
-          "endLine": 124
+          "startLine": 123,
+          "endLine": 123
         },
         {
           "startLine": 126,
@@ -320,10 +326,10 @@
     },
     {
       "id": "24",
-      "category": "multi_evidence",
-      "question": "怎么打开会话追踪？如果队列满了，当前 Agent 会因为追踪失败而停掉吗？",
+      "category": "direct",
+      "question": "怎么开启会话追踪？普通队列满了会怎样，Agent 会因此停止吗？",
       "expectedStatus": "answered",
-      "expectedAnswer": "用 session --trace 开启。满队列会拒绝并统计丢弃，追踪失败不终止 Agent。",
+      "expectedAnswer": "启动 session 时加 --trace。队列满时拒绝新入队的普通事件并统计丢弃，追踪失败不会终止 Agent。",
       "referenceRanges": [
         {
           "startLine": 239,
@@ -337,7 +343,7 @@
     },
     {
       "id": "25",
-      "category": "multi_evidence",
+      "category": "direct",
       "question": "我用普通对话自动保存仓库约定需要哪个选项？知道 ID 后怎么删除？",
       "expectedStatus": "answered",
       "expectedAnswer": "用 session --auto-memory 开启实验，用 /forget <ID> 删除。",
@@ -348,75 +354,81 @@
         },
         {
           "startLine": 159,
-          "endLine": 162
+          "endLine": 161
         }
       ]
     },
     {
       "id": "26",
-      "category": "multi_evidence",
+      "category": "direct",
       "question": "RAG 问答用哪些规则给候选重排？答案引用一个不存在的编号时退出码是多少？",
       "expectedStatus": "answered",
-      "expectedAnswer": "按正文词项覆盖率、标题匹配数、原 RRF 排名重排，未知引用会退出 1。",
+      "expectedAnswer": "依次按正文词项覆盖率、标题匹配数、原 RRF 排名排序。引用未知编号时退出码为 1。",
       "referenceRanges": [
         {
-          "startLine": 340,
+          "startLine": 341,
           "endLine": 341
         },
         {
-          "startLine": 345,
-          "endLine": 347
+          "startLine": 346,
+          "endLine": 346
         }
       ]
     },
     {
       "id": "27",
-      "category": "multi_evidence",
-      "question": "只读仓库会话默认注册哪些工具？读文件和搜索的默认上限分别有哪些？",
+      "category": "direct",
+      "question": "仓库分析演示 repo-demo 注册哪四个只读工具？文件读取与代码搜索各有哪些默认上限？",
       "expectedStatus": "answered",
-      "expectedAnswer": "会话提供目录、文件、搜索、Git 状态工具；读取默认 64 KiB，搜索使用默认扫描预算，仓库工具说明列出 200 文件、10000 目录条目、16 MiB、100 个匹配。",
+      "expectedAnswer": "注册 list_directory、read_file、search_code、git_status。文件读取默认最多 64 KiB。搜索默认最多扫描 200 个文件、10000 个目录条目和 16 MiB，最多返回 100 个匹配。",
       "referenceRanges": [
         {
-          "startLine": 116,
-          "endLine": 118
+          "startLine": 227,
+          "endLine": 227
         },
         {
-          "startLine": 227,
+          "startLine": 229,
           "endLine": 229
         }
       ]
     },
     {
       "id": "28",
-      "category": "multi_evidence",
-      "question": "融合搜索中有关键字匹配的候选，为什么rerank中再次使用关键字检索呢？这两次的关键字检索有什么不同？",
+      "category": "direct",
+      "question": "混合检索的关键词召回与 RAG 问答的重排各在哪一步发生？两步分别用什么规则给片段排序？",
       "expectedStatus": "answered",
-      "expectedAnswer": "融合搜索的关键字匹配是召回阶段，用问题向量并发检索后按字面子串命中的关键词数排序候选，再与向量召回通过 RRF 融合；rerank 是在 RRF 前 20 个候选上分词、去除常见问法词、合并显式关键词，并按正文词项覆盖率、标题匹配数和原排名排序。",
+      "expectedAnswer": "关键词召回先按正文中命中的不同字面子串词项数给片段排序，再与向量召回做 RRF 融合。重排发生在融合之后，对 RRF 前 20 个候选依次按正文词项覆盖率、标题匹配数和原 RRF 排名排序。",
       "referenceRanges": [
         {
-          "startLine": 554,
-          "endLine": 560
+          "startLine": 314,
+          "endLine": 314
         },
         {
-          "startLine": 600,
-          "endLine": 604
+          "startLine": 319,
+          "endLine": 320
+        },
+        {
+          "startLine": 340,
+          "endLine": 341
         }
       ]
     },
     {
       "id": "29",
       "category": "multi_evidence",
-      "question": "为什么不在融合搜索时的关键字匹配采用与rerank一样的切割和匹配方式？如果这样是不是就可以省去了rerank的步骤？",
+      "question": "混合检索中，候选只在一路命中时，另一路的 RRF 贡献是多少？问答处理没有任何预算内证据时，是否还调用回答模型并返回什么状态？",
       "expectedStatus": "answered",
-      "expectedAnswer": "融合搜索的关键字匹配负责小语料中的字面子串召回和排序候选；rerank 使用分词、去停用问法词与词项覆盖率，对 RRF 前 20 个候选排序并保留零匹配候选。即使复用切割规则，融合搜索仍需向量召回与 RRF，rerank 仍负责候选相关性重排，因此不能直接省去 rerank。",
+      "expectedAnswer": "未命中一路的 RRF 贡献为 0。没有可装入预算的证据时不调用回答模型，返回 insufficient_evidence。",
       "referenceRanges": [
         {
-          "startLine": 554,
-          "endLine": 560
+          "startLine": 13,
+          "endLine": 14,
+          "sourcePath": "docs/learning/hybrid-search.md"
         },
         {
-          "startLine": 600,
-          "endLine": 604
+          "startLine": 9,
+          "endLine": 10,
+          "sourcePath": "docs/learning/rag-answer.md"
         }
       ]
     },
@@ -425,7 +437,7 @@
       "category": "unanswerable",
       "question": "线上 PostgreSQL 的生产主机名和数据库连接池大小分别是多少？",
       "expectedStatus": "insufficient_evidence",
-      "expectedAnswer": "README 没有给出生产数据库主机名或连接池大小。",
+      "expectedAnswer": "资料未提供线上 PostgreSQL 的生产主机名或数据库连接池大小。",
       "referenceRanges": []
     },
     {
@@ -433,7 +445,7 @@
       "category": "unanswerable",
       "question": "自动长期记忆的分类模型在哪下载，训练集大小和分类 F1 是多少？",
       "expectedStatus": "insufficient_evidence",
-      "expectedAnswer": "当前 README 描述固定句式实验，没有分类模型、训练集或 F1 数据。",
+      "expectedAnswer": "资料仅描述固定句式自动写入实验，未提供分类模型下载地址、训练集大小或 F1。",
       "referenceRanges": []
     },
     {
@@ -441,7 +453,3732 @@
       "category": "unanswerable",
       "question": "跨 Windows 和 macOS 同步同一条长期记忆的官方命令是什么？",
       "expectedStatus": "insufficient_evidence",
-      "expectedAnswer": "README 没有提供跨操作系统同步命令。",
+      "expectedAnswer": "资料未提供跨 Windows 和 macOS 同步长期记忆的官方命令。",
+      "referenceRanges": []
+    },
+    {
+      "id": "33",
+      "category": "direct",
+      "question": "ToolDefinition 把哪两项绑定在一起？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "输入 Schema 和 execute。",
+      "referenceRanges": [
+        {
+          "startLine": 7,
+          "endLine": 7,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "34",
+      "category": "direct",
+      "question": "哪个类型向模型公开工具描述？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "ToolDescription。",
+      "referenceRanges": [
+        {
+          "startLine": 7,
+          "endLine": 7,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "35",
+      "category": "direct",
+      "question": "重复注册同名工具时注册表如何处理？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "拒绝重复名称。",
+      "referenceRanges": [
+        {
+          "startLine": 8,
+          "endLine": 8,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "36",
+      "category": "direct",
+      "question": "ToolRegistry 用哪个统一入口包装具体泛型工具？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "invoke。",
+      "referenceRanges": [
+        {
+          "startLine": 8,
+          "endLine": 8,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "37",
+      "category": "direct",
+      "question": "参数校验和工具执行异常由哪层处理？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "invoke。",
+      "referenceRanges": [
+        {
+          "startLine": 9,
+          "endLine": 9,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "38",
+      "category": "direct",
+      "question": "未知工具、超时和取消由哪个组件处理？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "ToolExecutor。",
+      "referenceRanges": [
+        {
+          "startLine": 9,
+          "endLine": 9,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "39",
+      "category": "direct",
+      "question": "AddInput 和模型所用 JSON Schema 从什么共同来源得到？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "同一份 Zod Schema。",
+      "referenceRanges": [
+        {
+          "startLine": 10,
+          "endLine": 10,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "40",
+      "category": "direct",
+      "question": "Day 2 的 tools-demo 固定发送几次模型请求？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "两次，均为非流式请求。",
+      "referenceRanges": [
+        {
+          "startLine": 11,
+          "endLine": 11,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "41",
+      "category": "direct",
+      "question": "工具的单次超时设置可以覆盖默认值吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "可以，非法配置会拒绝执行。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "42",
+      "category": "direct",
+      "question": "工具成功结束后要清理什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "定时器和取消监听器。",
+      "referenceRanges": [
+        {
+          "startLine": 13,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "43",
+      "category": "direct",
+      "question": "工具算完之后，谁负责把结果组织成自然语言？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "第二次模型请求依据完整上下文组织自然语言回答。",
+      "referenceRanges": [
+        {
+          "startLine": 19,
+          "endLine": 19,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "44",
+      "category": "direct",
+      "question": "Day 2 记录里的 add 参数 12 和 30 返回多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "42。",
+      "referenceRanges": [
+        {
+          "startLine": 24,
+          "endLine": 25,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "45",
+      "category": "direct",
+      "question": "当前 tools-demo 仍然打印哪一类结果？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "工具执行结果。",
+      "referenceRanges": [
+        {
+          "startLine": 30,
+          "endLine": 30,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "46",
+      "category": "direct",
+      "question": "Day 2 收尾的离线测试报告多少文件和测试项？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "6 个文件，38 项测试。",
+      "referenceRanges": [
+        {
+          "startLine": 37,
+          "endLine": 37,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "47",
+      "category": "direct",
+      "question": "Day 2 示例在模型再次请求工具时如何结束？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "失败退出。",
+      "referenceRanges": [
+        {
+          "startLine": 46,
+          "endLine": 46,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "48",
+      "category": "direct",
+      "question": "Promise.race 超时能抢占阻塞事件循环的同步工具吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不能，只能结束异步等待。",
+      "referenceRanges": [
+        {
+          "startLine": 47,
+          "endLine": 47,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "49",
+      "category": "direct",
+      "question": "Day 2 CLI 遇到未知的普通异常时显示什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "通用错误。",
+      "referenceRanges": [
+        {
+          "startLine": 48,
+          "endLine": 48,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "50",
+      "category": "direct",
+      "question": "AgentRunner 位于哪个包，构造时注入哪些依赖？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "位于 Core，注入 ModelProvider 和 ToolExecutor。",
+      "referenceRanges": [
+        {
+          "startLine": 7,
+          "endLine": 7,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "51",
+      "category": "direct",
+      "question": "工具结果在历史里用什么形式保存？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "完整的 JSON ToolResult。",
+      "referenceRanges": [
+        {
+          "startLine": 9,
+          "endLine": 9,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "52",
+      "category": "direct",
+      "question": "run 对传入的 messages 做哪一级复制？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "复制数组，不深拷贝既有消息对象。",
+      "referenceRanges": [
+        {
+          "startLine": 10,
+          "endLine": 10,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "53",
+      "category": "direct",
+      "question": "maxSteps 只统计什么操作？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "统计 generate 调用次数。",
+      "referenceRanges": [
+        {
+          "startLine": 11,
+          "endLine": 11,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "54",
+      "category": "direct",
+      "question": "maxSteps 接受什么数值？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "正的安全整数。",
+      "referenceRanges": [
+        {
+          "startLine": 11,
+          "endLine": 11,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "55",
+      "category": "direct",
+      "question": "最后一次模型返回工具调用时，工具还会执行吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "会执行全部调用，然后返回 max_steps，不再追加总结请求。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "56",
+      "category": "direct",
+      "question": "恰好最后一次调用模型时已没有工具请求，返回哪个结果？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "complete。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "57",
+      "category": "direct",
+      "question": "一般工具错误是否直接终止循环？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "普通工具失败回传给模型，模型可据此修正参数。",
+      "referenceRanges": [
+        {
+          "startLine": 13,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "58",
+      "category": "direct",
+      "question": "Provider 抛错后 Runner 会自动重试吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不会，错误原样向上抛出。",
+      "referenceRanges": [
+        {
+          "startLine": 13,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "59",
+      "category": "direct",
+      "question": "工具请求数包含参数非法的调用吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "包含，它不等于工具成功执行次数。",
+      "referenceRanges": [
+        {
+          "startLine": 14,
+          "endLine": 14,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "60",
+      "category": "direct",
+      "question": "agent-demo 的模型请求数和工具请求数输出到哪里？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "stderr。",
+      "referenceRanges": [
+        {
+          "startLine": 14,
+          "endLine": 14,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "61",
+      "category": "direct",
+      "question": "两轮加法执行完并得到最终回答后，消息角色如何排列？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "user、assistant、tool、assistant、tool、assistant。",
+      "referenceRanges": [
+        {
+          "startLine": 20,
+          "endLine": 20,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "62",
+      "category": "direct",
+      "question": "toolCalls 为空数组时，循环将其视为什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "无工具调用，正常完成。",
+      "referenceRanges": [
+        {
+          "startLine": 21,
+          "endLine": 21,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "63",
+      "category": "direct",
+      "question": "同轮第一个工具执行中取消后，第二个工具还会启动吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不会，已发生的副作用仍保留。",
+      "referenceRanges": [
+        {
+          "startLine": 26,
+          "endLine": 26,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "64",
+      "category": "direct",
+      "question": "再次调用 Runner 时要怎样延续对话？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "显式传入完整历史，Runner 实例本身不保存历史。",
+      "referenceRanges": [
+        {
+          "startLine": 27,
+          "endLine": 27,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "65",
+      "category": "direct",
+      "question": "模型为未赋值变量填了 0，参数 Schema 为什么可能照样通过？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Schema 校验的是参数类型，无法验证数值是否有用户依据。",
+      "referenceRanges": [
+        {
+          "startLine": 33,
+          "endLine": 33,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "66",
+      "category": "direct",
+      "question": "把首次历史交给第二次 run 并补上 c = 6，学习记录中的结果是多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "21。",
+      "referenceRanges": [
+        {
+          "startLine": 37,
+          "endLine": 37,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "67",
+      "category": "direct",
+      "question": "Day 3 收尾测试中有多少项属于 Runner？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "13 项。",
+      "referenceRanges": [
+        {
+          "startLine": 46,
+          "endLine": 46,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "68",
+      "category": "direct",
+      "question": "Day 3 的取消检查放在哪三个位置？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "运行入口、模型返回后、每个工具结果保存后。",
+      "referenceRanges": [
+        {
+          "startLine": 59,
+          "endLine": 59,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "69",
+      "category": "direct",
+      "question": "上下文的消息预算由总容量扣除哪两项？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "输出预留和工具定义成本。",
+      "referenceRanges": [
+        {
+          "startLine": 7,
+          "endLine": 7,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "70",
+      "category": "direct",
+      "question": "有一轮旧历史太大时，ContextManager 会跳过它继续找更旧的小轮次吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不会，从新往旧整轮保留，遇到放不下的一轮就停。",
+      "referenceRanges": [
+        {
+          "startLine": 8,
+          "endLine": 8,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "71",
+      "category": "direct",
+      "question": "裁剪时哪些消息必须保留？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "所有 system 消息和最新用户轮次。",
+      "referenceRanges": [
+        {
+          "startLine": 8,
+          "endLine": 8,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "72",
+      "category": "direct",
+      "question": "用于上下文裁剪的一个轮次从什么消息开始？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "从 user 消息开始，包含随后的 assistant 和 tool 消息。",
+      "referenceRanges": [
+        {
+          "startLine": 9,
+          "endLine": 9,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "73",
+      "category": "direct",
+      "question": "上下文整轮裁剪会校验已有历史中的工具调用配对吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "当前不会校验输入历史本身的工具配对完整性。",
+      "referenceRanges": [
+        {
+          "startLine": 9,
+          "endLine": 9,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "74",
+      "category": "direct",
+      "question": "必保消息本身已超过预算时还会请求模型吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不会，先明确报错。",
+      "referenceRanges": [
+        {
+          "startLine": 10,
+          "endLine": 10,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "75",
+      "category": "direct",
+      "question": "Day 4 记录列出了哪四类 ContextError？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "非法预算、预算不足、历史结构、非法估算。",
+      "referenceRanges": [
+        {
+          "startLine": 10,
+          "endLine": 10,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "76",
+      "category": "direct",
+      "question": "Runner 裁剪上下文时会把旧消息从完整历史删掉吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不会，裁剪用于构建每轮请求，最终仍返回完整历史。",
+      "referenceRanges": [
+        {
+          "startLine": 11,
+          "endLine": 11,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "77",
+      "category": "direct",
+      "question": "TaskPlanner 更新步骤状态时依据什么标识？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "稳定的步骤 ID。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "78",
+      "category": "direct",
+      "question": "TaskPlanner 更新计划时复用旧步骤对象吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "返回新计划和独立的步骤对象。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "79",
+      "category": "direct",
+      "question": "TaskPlanner 会拒绝哪几类不合法输入？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "重复 ID、非法数字 ID、空白目标或说明。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "80",
+      "category": "direct",
+      "question": "plan-demo 收到模型 JSON 后如何建立初始步骤状态？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "先用 Zod 校验 unknown JSON，再分配步骤 ID 和 PENDING 状态。",
+      "referenceRanges": [
+        {
+          "startLine": 13,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "81",
+      "category": "direct",
+      "question": "context-demo 的完整历史与裁剪后的请求各有几条消息？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "完整历史 4 条，请求上下文 2 条。",
+      "referenceRanges": [
+        {
+          "startLine": 14,
+          "endLine": 14,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "82",
+      "category": "direct",
+      "question": "context-demo 把最新版本的计划放在哪类消息里？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "system 消息。",
+      "referenceRanges": [
+        {
+          "startLine": 14,
+          "endLine": 14,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "83",
+      "category": "direct",
+      "question": "Adapters 的请求成本启发式使用哪种长度？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "完整消息和公开工具描述序列化后的 UTF-8 JSON 字节数，再加固定开销。",
+      "referenceRanges": [
+        {
+          "startLine": 15,
+          "endLine": 15,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "84",
+      "category": "direct",
+      "question": "Day 4 两次真实模型调用的上下文、思考开关和超时分别是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "8192、think false、60000 毫秒。",
+      "referenceRanges": [
+        {
+          "startLine": 34,
+          "endLine": 34,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "85",
+      "category": "direct",
+      "question": "Day 4 的真实 plan-demo 生成了多少步，初始状态是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "8 步，全部为 pending。",
+      "referenceRanges": [
+        {
+          "startLine": 36,
+          "endLine": 36,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "86",
+      "category": "direct",
+      "question": "Day 4 两次加法实验里，模型完成第二次加法了吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "没有，只报告第一次结果并表示将继续加 4。",
+      "referenceRanges": [
+        {
+          "startLine": 37,
+          "endLine": 37,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "87",
+      "category": "direct",
+      "question": "单个正在执行的用户轮次太长时会自动摘要吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不会压缩或裁剪当前轮，超限时停止。",
+      "referenceRanges": [
+        {
+          "startLine": 44,
+          "endLine": 44,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "88",
+      "category": "direct",
+      "question": "请求里的 system 消息最终放在哪里？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "全部移到请求开头，按全局规则使用。",
+      "referenceRanges": [
+        {
+          "startLine": 46,
+          "endLine": 46,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "89",
+      "category": "direct",
+      "question": "Day 4 的 TaskPlanner 支持外部持久化计划导入吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "尚未支持，计划目前是程序内 typed API，模型输入在 CLI 校验。",
+      "referenceRanges": [
+        {
+          "startLine": 47,
+          "endLine": 47,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "90",
+      "category": "direct",
+      "question": "只读仓库工具实现在哪个工作区包？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "packages/code-agent。",
+      "referenceRanges": [
+        {
+          "startLine": 7,
+          "endLine": 7,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "91",
+      "category": "direct",
+      "question": "工作区边界校验会拒绝哪三种典型越界路径？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "父目录、仅有相似前缀的目录、指向工作区外的链接目标。",
+      "referenceRanges": [
+        {
+          "startLine": 8,
+          "endLine": 8,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "92",
+      "category": "direct",
+      "question": "read_file 打开路径后检查目标属于哪种文件类型？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "普通文件。",
+      "referenceRanges": [
+        {
+          "startLine": 9,
+          "endLine": 9,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "93",
+      "category": "direct",
+      "question": "read_file 如何报告读取超出限制？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "返回截断标记。",
+      "referenceRanges": [
+        {
+          "startLine": 9,
+          "endLine": 9,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "94",
+      "category": "direct",
+      "question": "list_directory 默认和可选的遍历方式是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "默认 BFS，可配置 DFS。",
+      "referenceRanges": [
+        {
+          "startLine": 10,
+          "endLine": 10,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "95",
+      "category": "direct",
+      "question": "list_directory 遍历时会跳过哪些常见目录？",
+      "expectedStatus": "answered",
+      "expectedAnswer": ".git 和 node_modules。",
+      "referenceRanges": [
+        {
+          "startLine": 10,
+          "endLine": 10,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "96",
+      "category": "direct",
+      "question": "目录工具是否跟随后代符号链接？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不跟随。",
+      "referenceRanges": [
+        {
+          "startLine": 10,
+          "endLine": 10,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "97",
+      "category": "direct",
+      "question": "search_code 为跨数据块和重叠匹配使用什么算法？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "KMP。",
+      "referenceRanges": [
+        {
+          "startLine": 11,
+          "endLine": 11,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "98",
+      "category": "direct",
+      "question": "search_code 返回的匹配片段是完整行吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不是完整行，也不是上下文。",
+      "referenceRanges": [
+        {
+          "startLine": 11,
+          "endLine": 11,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "99",
+      "category": "direct",
+      "question": "跨行匹配前 search_code 会对哪种换行做归一化？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "CRLF。",
+      "referenceRanges": [
+        {
+          "startLine": 11,
+          "endLine": 11,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "100",
+      "category": "direct",
+      "question": "search_code 给出的匹配位置是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "匹配的起始行和列。",
+      "referenceRanges": [
+        {
+          "startLine": 11,
+          "endLine": 11,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "101",
+      "category": "direct",
+      "question": "git_status 解析的是什么 Git 输出协议？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "porcelain v1 NUL 协议。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "102",
+      "category": "direct",
+      "question": "当前 git_status 对工作区相对于仓库的位置有什么要求？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "工作区必须是 Git 仓库根目录。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "103",
+      "category": "direct",
+      "question": "repo-demo 提示模型用什么路径表示工作区根目录？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "用点号 .。",
+      "referenceRanges": [
+        {
+          "startLine": 13,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "104",
+      "category": "direct",
+      "question": "repo-demo 的工具诊断会打印文件正文或搜索词吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不会。",
+      "referenceRanges": [
+        {
+          "startLine": 13,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "105",
+      "category": "direct",
+      "question": "Git 子目录工作区和状态查询范围的后续设计对应哪个 Issue？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Issue #43。",
+      "referenceRanges": [
+        {
+          "startLine": 26,
+          "endLine": 26,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "106",
+      "category": "direct",
+      "question": "Day 5 固定 pnpm 版本验证一共通过多少项离线测试？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "223 项，分布在 21 个文件中。",
+      "referenceRanges": [
+        {
+          "startLine": 35,
+          "endLine": 35,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "107",
+      "category": "direct",
+      "question": "Day 5 真实 Ollama 验证的上下文长度是多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "16384。",
+      "referenceRanges": [
+        {
+          "startLine": 43,
+          "endLine": 43,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "108",
+      "category": "direct",
+      "question": "真实仓库验收中四个工具最终在 trace-tools 里显示什么状态？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "全部显示 succeeded。",
+      "referenceRanges": [
+        {
+          "startLine": 47,
+          "endLine": 47,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "109",
+      "category": "direct",
+      "question": "真实 repo-demo 回答漏了哪两项目录输出要求？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "没有列出目录前 10 项，也没有说明目录工具返回截断。",
+      "referenceRanges": [
+        {
+          "startLine": 49,
+          "endLine": 49,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "110",
+      "category": "direct",
+      "question": "Day 5 的 8192 上下文实跑触发了哪个错误码？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "context_budget_exceeded。",
+      "referenceRanges": [
+        {
+          "startLine": 51,
+          "endLine": 51,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "111",
+      "category": "direct",
+      "question": "路径边界检查能提供 OS 级的并发路径替换隔离吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不能。",
+      "referenceRanges": [
+        {
+          "startLine": 56,
+          "endLine": 56,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "112",
+      "category": "direct",
+      "question": "2026 年 10 月 14 日初始化验证使用的 Node.js、pnpm 和 Ollama 版本各是多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Node.js 24.21.0、pnpm 10.34.7、Ollama 0.40.3。",
+      "referenceRanges": [
+        {
+          "startLine": 7,
+          "endLine": 9,
+          "sourcePath": "docs/day1-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "113",
+      "category": "direct",
+      "question": "初始化实测用的模型量化类型是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Q4_K_M。",
+      "referenceRanges": [
+        {
+          "startLine": 10,
+          "endLine": 10,
+          "sourcePath": "docs/day1-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "114",
+      "category": "direct",
+      "question": "Day 1 实测的上下文长度、思考开关和请求超时是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "num_ctx=8192、think=false、120000ms。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/day1-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "115",
+      "category": "direct",
+      "question": "Day 1 的离线测试通过多少文件和用例？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "4 个文件、16 项。",
+      "referenceRanges": [
+        {
+          "startLine": 17,
+          "endLine": 17,
+          "sourcePath": "docs/day1-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "116",
+      "category": "direct",
+      "question": "Day 1 的 Ollama 冒烟通过了哪三类响应检验？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "普通响应、流式响应和结构化 Schema 校验。",
+      "referenceRanges": [
+        {
+          "startLine": 21,
+          "endLine": 21,
+          "sourcePath": "docs/day1-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "117",
+      "category": "direct",
+      "question": "Day 1 CLI 的 Ctrl+C 验证用什么方式触发？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "模拟服务和 SIGINT 集成测试。",
+      "referenceRanges": [
+        {
+          "startLine": 23,
+          "endLine": 23,
+          "sourcePath": "docs/day1-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "118",
+      "category": "direct",
+      "question": "冻结学习路线中，检索、引用与长期记忆在哪个阶段，目标版本和主线预算是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "阶段 D，目标版本 v0.4.0，主线预算 58 小时。",
+      "referenceRanges": [
+        {
+          "startLine": 34,
+          "endLine": 34,
+          "sourcePath": "docs/learning-roadmap.md"
+        }
+      ]
+    },
+    {
+      "id": "119",
+      "category": "direct",
+      "question": "Day 1 的结构化输出包含什么字段和多少个步骤？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "task 和 steps，steps 包含 3 个非空步骤。",
+      "referenceRanges": [
+        {
+          "startLine": 25,
+          "endLine": 25,
+          "sourcePath": "docs/day1-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "120",
+      "category": "direct",
+      "question": "Day 1 普通请求记录的输入与输出 token 各是多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "输入 20 个、输出 2 个。",
+      "referenceRanges": [
+        {
+          "startLine": 27,
+          "endLine": 27,
+          "sourcePath": "docs/day1-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "121",
+      "category": "direct",
+      "question": "Day 1 约 74ms 的普通请求能代表首次加载延迟吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不能，那是模型已加载后的小请求耗时。",
+      "referenceRanges": [
+        {
+          "startLine": 27,
+          "endLine": 27,
+          "sourcePath": "docs/day1-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "122",
+      "category": "direct",
+      "question": "Day 1 推荐从哪个文件学习网络分片与 JSON 行的差异？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "packages/adapters/src/ollama/stream-parser.ts。",
+      "referenceRanges": [
+        {
+          "startLine": 32,
+          "endLine": 32,
+          "sourcePath": "docs/day1-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "123",
+      "category": "direct",
+      "question": "10 月 16 日调整后采用什么 Node.js 与 pnpm 工具链？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "机器默认 Node.js 26.11.1、全局 pnpm 10.34.7。",
+      "referenceRanges": [
+        {
+          "startLine": 41,
+          "endLine": 41,
+          "sourcePath": "docs/day1-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "124",
+      "category": "direct",
+      "question": "Day 6 计划生成在交互会话中通过什么命令进入？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "/plan <目标>。",
+      "referenceRanges": [
+        {
+          "startLine": 3,
+          "endLine": 3,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "125",
+      "category": "direct",
+      "question": "Day 6 已接通哪个工具来提交证据和计划更新？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "update_plan。",
+      "referenceRanges": [
+        {
+          "startLine": 3,
+          "endLine": 3,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "126",
+      "category": "direct",
+      "question": "Day 6 调整后的工作窗口和目标预算是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "2026-11-02 至 2026-11-03，目标 14 小时。",
+      "referenceRanges": [
+        {
+          "startLine": 3,
+          "endLine": 3,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "127",
+      "category": "direct",
+      "question": "Day 6 对执行前生成的计划有哪些基本要求？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "执行前生成并校验计划，保持步骤 ID 稳定。",
+      "referenceRanges": [
+        {
+          "startLine": 13,
+          "endLine": 13,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "128",
+      "category": "direct",
+      "question": "每轮模型请求会携带哪一版计划，计划是否计入预算？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "只携带最新版，计入上下文预算。",
+      "referenceRanges": [
+        {
+          "startLine": 14,
+          "endLine": 14,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "129",
+      "category": "direct",
+      "question": "显式计划更新入口需要支持哪三类操作？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "推进、重新打开和替换步骤。",
+      "referenceRanges": [
+        {
+          "startLine": 15,
+          "endLine": 15,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "130",
+      "category": "direct",
+      "question": "根据工具更新进度时，应保留哪些可核验内容？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "记录更新依据、保留完整执行历史，并区分模型自述与工具证据。",
+      "referenceRanges": [
+        {
+          "startLine": 16,
+          "endLine": 16,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "131",
+      "category": "direct",
+      "question": "Day 6 验收要求拒绝哪些计划更新输入？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "未知 ID、非法状态更新和重复 ID。",
+      "referenceRanges": [
+        {
+          "startLine": 24,
+          "endLine": 24,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "132",
+      "category": "direct",
+      "question": "新计划超出预算时应在哪个边界停止？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "在下一次模型调用之前。",
+      "referenceRanges": [
+        {
+          "startLine": 25,
+          "endLine": 25,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "133",
+      "category": "direct",
+      "question": "模型返回普通文本但计划仍未完成时应怎样报告？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "明确报告未完成，不能用 Runtime complete 或退出码 0 作为成功证据。",
+      "referenceRanges": [
+        {
+          "startLine": 26,
+          "endLine": 26,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "134",
+      "category": "direct",
+      "question": "独立真实模型验证需要留哪些信息？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "参数、耗时、计划、工具结果和未完成事项。",
+      "referenceRanges": [
+        {
+          "startLine": 27,
+          "endLine": 27,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "135",
+      "category": "direct",
+      "question": "Day 6 开始前的三个前置验收是哪几个 Issue？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "#45 多轮会话、#46 流式执行和 #26 统一追踪。",
+      "referenceRanges": [
+        {
+          "startLine": 35,
+          "endLine": 35,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "136",
+      "category": "direct",
+      "question": "混合检索的向量路用什么数据查询什么存储？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "用问题的 Embedding 查询 pgvector。",
+      "referenceRanges": [
+        {
+          "startLine": 5,
+          "endLine": 5,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "137",
+      "category": "direct",
+      "question": "混合检索的文档和路径过滤采用什么匹配方式？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "精确匹配 sourcePath 和 documentId。",
+      "referenceRanges": [
+        {
+          "startLine": 6,
+          "endLine": 6,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "138",
+      "category": "direct",
+      "question": "RRF 中一路候选的贡献怎样计算，缺席时贡献多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "命中贡献为 1/(60+rank)，缺席贡献为 0。",
+      "referenceRanges": [
+        {
+          "startLine": 13,
+          "endLine": 14,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "139",
+      "category": "direct",
+      "question": "同一个片段在同一路榜单出现多次时取哪次排名？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "只计首次出现的排名。",
+      "referenceRanges": [
+        {
+          "startLine": 14,
+          "endLine": 14,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "140",
+      "category": "direct",
+      "question": "冻结学习路线把 #25 安排在哪个时间窗口，有哪些前置 Issue？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "2026-12-04 至 2026-12-05，前置 #24 和 #18。",
+      "referenceRanges": [
+        {
+          "startLine": 103,
+          "endLine": 103,
+          "sourcePath": "docs/learning-roadmap.md"
+        }
+      ]
+    },
+    {
+      "id": "141",
+      "category": "direct",
+      "question": "融合结果需要公开哪些排位和分数字段？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "vectorRank、keywordRank、score。",
+      "referenceRanges": [
+        {
+          "startLine": 16,
+          "endLine": 16,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "142",
+      "category": "direct",
+      "question": "文档示例中，向量路 A/B/C 与关键词路 C/D/A 融合后示例顺序是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "A、C、B、D，同分组内由稳定 ID 决定。",
+      "referenceRanges": [
+        {
+          "startLine": 18,
+          "endLine": 19,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "143",
+      "category": "direct",
+      "question": "混合检索会等两路顺次执行吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "生成问题向量后并发执行两路查询，再融合。",
+      "referenceRanges": [
+        {
+          "startLine": 23,
+          "endLine": 24,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "144",
+      "category": "direct",
+      "question": "只有混合检索中的一路查询成功时，会输出该路降级结果吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不会，失败时取消共享信号。",
+      "referenceRanges": [
+        {
+          "startLine": 25,
+          "endLine": 25,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "145",
+      "category": "direct",
+      "question": "两路命中同一文档的不同内容版本时怎样处理？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "提示重试。",
+      "referenceRanges": [
+        {
+          "startLine": 25,
+          "endLine": 25,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "146",
+      "category": "direct",
+      "question": "11 月 24 日开启真实数据库后的混合检索回归通过多少测试项？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "47 个文件，436 条测试。",
+      "referenceRanges": [
+        {
+          "startLine": 34,
+          "endLine": 34,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "147",
+      "category": "direct",
+      "question": "混合检索实跑的首条结果在向量路和关键词路分别排第几？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "向量第 8、关键词第 1。",
+      "referenceRanges": [
+        {
+          "startLine": 46,
+          "endLine": 47,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "148",
+      "category": "direct",
+      "question": "indexDocument 每批给 EmbeddingProvider 多少个片段？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "16 个。",
+      "referenceRanges": [
+        {
+          "startLine": 9,
+          "endLine": 10,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "149",
+      "category": "direct",
+      "question": "索引除了正文和向量还保存哪些定位元数据？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "片段 ID、来源行号与偏移、标题层级。",
+      "referenceRanges": [
+        {
+          "startLine": 14,
+          "endLine": 15,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "150",
+      "category": "direct",
+      "question": "RAG 入库默认的文档读取上限、切块大小和重叠是多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "1 MiB，800 个 Unicode 码点，零重叠。",
+      "referenceRanges": [
+        {
+          "startLine": 19,
+          "endLine": 19,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "151",
+      "category": "direct",
+      "question": "片段偏移采用哪种区间，怎样处理代理对？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "UTF-16 半开区间，切分保持代理对完整。",
+      "referenceRanges": [
+        {
+          "startLine": 20,
+          "endLine": 20,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "152",
+      "category": "direct",
+      "question": "Embedding 请求会自动截断超长片段吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "truncate=false，超长片段明确失败。",
+      "referenceRanges": [
+        {
+          "startLine": 21,
+          "endLine": 21,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "153",
+      "category": "direct",
+      "question": "资料集、规范化路径和内容哈希分别怎样用于文档身份和版本？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "资料集和规范化路径决定文档 ID，内容哈希区分版本。",
+      "referenceRanges": [
+        {
+          "startLine": 22,
+          "endLine": 22,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "154",
+      "category": "direct",
+      "question": "后续某批向量化失败时，数据库里的旧片段会被替换吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不会，向量化在事务外，任一批失败或取消都保留旧文档。",
+      "referenceRanges": [
+        {
+          "startLine": 23,
+          "endLine": 23,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "155",
+      "category": "direct",
+      "question": "入库如何让同一文档的写入串行化？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "数据库对同一文档加事务锁并整批替换。",
+      "referenceRanges": [
+        {
+          "startLine": 24,
+          "endLine": 24,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "156",
+      "category": "direct",
+      "question": "把原文变成空文档后重新导入会发生什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "跳过模型请求并提交空片段集，清除旧片段。",
+      "referenceRanges": [
+        {
+          "startLine": 25,
+          "endLine": 25,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "157",
+      "category": "direct",
+      "question": "文档入库是否缓存旧向量，近邻查询使用什么方式？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "每次重新计算，没有缓存，近邻查询使用精确扫描。",
+      "referenceRanges": [
+        {
+          "startLine": 26,
+          "endLine": 26,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "158",
+      "category": "direct",
+      "question": "文档入库真实验收记录的 Embedding 模型、维度及精度是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "embeddinggemma:latest、768 维、BF16。",
+      "referenceRanges": [
+        {
+          "startLine": 30,
+          "endLine": 31,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "159",
+      "category": "direct",
+      "question": "入库验收的临时向量数据库使用什么 PostgreSQL 主版本？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "PostgreSQL 17，启用 pgvector。",
+      "referenceRanges": [
+        {
+          "startLine": 34,
+          "endLine": 34,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "160",
+      "category": "direct",
+      "question": "同一个 docs/spec.md 连续两次导入后，数据库实际保留多少条片段？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "65 条。",
+      "referenceRanges": [
+        {
+          "startLine": 48,
+          "endLine": 51,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "161",
+      "category": "direct",
+      "question": "用哪个环境变量单独启用数据库集成测试？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "AGENT_TEST_DATABASE_URL。",
+      "referenceRanges": [
+        {
+          "startLine": 61,
+          "endLine": 62,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "162",
+      "category": "direct",
+      "question": "证据入预算后在调用回答模型前会获得什么样的标识？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "S1、S2 等本轮证据编号。",
+      "referenceRanges": [
+        {
+          "startLine": 6,
+          "endLine": 7,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "163",
+      "category": "direct",
+      "question": "证据预算没有装下任何片段时还调用回答模型吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不调用。",
+      "referenceRanges": [
+        {
+          "startLine": 9,
+          "endLine": 9,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "164",
+      "category": "direct",
+      "question": "11 月 24 日问答验收的回答模型与输入上下文设置是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "qwen3:8b，think=false，模型上下文配置 40960。",
+      "referenceRanges": [
+        {
+          "startLine": 15,
+          "endLine": 17,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "165",
+      "category": "direct",
+      "question": "真实问答验收首轮触发的具体引用问题是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "模型漏写引用，报告 missing_citation。",
+      "referenceRanges": [
+        {
+          "startLine": 26,
+          "endLine": 27,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "166",
+      "category": "direct",
+      "question": "真实问答验收怎样改善模型输出引用格式？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "提示中加入具体 [S1] 示例并明确证据回答必须引用本轮编号。",
+      "referenceRanges": [
+        {
+          "startLine": 29,
+          "endLine": 29,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "167",
+      "category": "direct",
+      "question": "改提示后的两次真实问答各返回什么状态和退出码？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "两次都返回 answered，退出码为 0。",
+      "referenceRanges": [
+        {
+          "startLine": 30,
+          "endLine": 31,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "168",
+      "category": "direct",
+      "question": "如何确认真实问答引用能复原对应的原始正文？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "核对来源内容哈希，使用 UTF-16 区间复原正文。",
+      "referenceRanges": [
+        {
+          "startLine": 37,
+          "endLine": 37,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "169",
+      "category": "direct",
+      "question": "文档中报告的两次真实问答耗时包含哪些阶段？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "启动、检索和生成。",
+      "referenceRanges": [
+        {
+          "startLine": 39,
+          "endLine": 39,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "170",
+      "category": "direct",
+      "question": "真实资料不足示例返回哪些状态信息？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "insufficient_evidence、无引用、退出码 0。",
+      "referenceRanges": [
+        {
+          "startLine": 46,
+          "endLine": 47,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "171",
+      "category": "direct",
+      "question": "冻结学习路线对 MCP 传输和本地 Server 最小例子怎样取舍？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "使用官方 SDK，保留一种传输。用本地 Server 覆盖 Tools 以及 Resources、Prompts 的最小例子。",
+      "referenceRanges": [
+        {
+          "startLine": 168,
+          "endLine": 168,
+          "sourcePath": "docs/learning-roadmap.md"
+        }
+      ]
+    },
+    {
+      "id": "172",
+      "category": "direct",
+      "question": "引用编号校验能证明回答中的事实确实由原文支持吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不能，它只检查来源是否属于本轮证据。",
+      "referenceRanges": [
+        {
+          "startLine": 73,
+          "endLine": 73,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "173",
+      "category": "direct",
+      "question": "AgentSession 有哪三个会话状态？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "IDLE、RUNNING、CLOSED。",
+      "referenceRanges": [
+        {
+          "startLine": 26,
+          "endLine": 26,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "174",
+      "category": "direct",
+      "question": "关闭或取消一轮后，下一轮会复用原 AbortController 吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不会，每轮新建 AbortController。",
+      "referenceRanges": [
+        {
+          "startLine": 26,
+          "endLine": 26,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "175",
+      "category": "direct",
+      "question": "哪些正常结束类型会提交完整会话历史？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "COMPLETE 和 MAX_STEPS。",
+      "referenceRanges": [
+        {
+          "startLine": 27,
+          "endLine": 27,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "176",
+      "category": "direct",
+      "question": "会话退出在释放标准输入管道前会等什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "等待当前任务收尾。",
+      "referenceRanges": [
+        {
+          "startLine": 30,
+          "endLine": 30,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "177",
+      "category": "direct",
+      "question": "早期真实会话冒烟中，先记住 x=17 后询问 x+5 得到了什么结果？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "22。",
+      "referenceRanges": [
+        {
+          "startLine": 48,
+          "endLine": 50,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "178",
+      "category": "direct",
+      "question": "早期 add 冒烟是否抓取到真实模型的工具调用协议记录？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "没有，工具调用和结果回传由离线集成测试确认。",
+      "referenceRanges": [
+        {
+          "startLine": 55,
+          "endLine": 55,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "179",
+      "category": "direct",
+      "question": "只读工具的子进程集成测试在什么仓库环境里执行？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "隔离的临时 Git 仓库。",
+      "referenceRanges": [
+        {
+          "startLine": 59,
+          "endLine": 59,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "180",
+      "category": "direct",
+      "question": "只读工具第一次真实多轮冒烟中，追问 packageManager 得到什么值？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "pnpm@10.34.7。",
+      "referenceRanges": [
+        {
+          "startLine": 63,
+          "endLine": 63,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "181",
+      "category": "direct",
+      "question": "流式 DONE.result 包含哪些完整结果？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "完整文字、工具调用和统计。",
+      "referenceRanges": [
+        {
+          "startLine": 67,
+          "endLine": 67,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "182",
+      "category": "direct",
+      "question": "Ollama 流式响应缺少完成标记时会被视为成功吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不会。",
+      "referenceRanges": [
+        {
+          "startLine": 67,
+          "endLine": 67,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "183",
+      "category": "direct",
+      "question": "会话取消时，ConsoleSession 怎样标注已经打印的文本和本轮历史？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "标记已显示的输出不完整，并提示整轮未保存。",
+      "referenceRanges": [
+        {
+          "startLine": 69,
+          "endLine": 69,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "184",
+      "category": "direct",
+      "question": "多行草稿未提交遇到 EOF 时怎样处理？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "放弃草稿。",
+      "referenceRanges": [
+        {
+          "startLine": 70,
+          "endLine": 70,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "185",
+      "category": "direct",
+      "question": "PR 前补测修复了哪种非 TTY 管道问题？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "取消多行草稿后半行缓冲残留。",
+      "referenceRanges": [
+        {
+          "startLine": 77,
+          "endLine": 77,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "186",
+      "category": "direct",
+      "question": "预算超限后执行 reset 会增大上下文预算吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不会；同样超长输入仍失败，短输入可恢复。",
+      "referenceRanges": [
+        {
+          "startLine": 84,
+          "endLine": 84,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "187",
+      "category": "direct",
+      "question": "模拟 HTTP 子进程测试如何证明首段在响应结束前就显示？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "先发送首段并暂停，观察到 stdout 后才放行尾段与 done。",
+      "referenceRanges": [
+        {
+          "startLine": 85,
+          "endLine": 85,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "188",
+      "category": "direct",
+      "question": "11 月 5 日连续三轮真实会话如何记录原生请求与响应？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "使用临时本地 HTTP 转发。",
+      "referenceRanges": [
+        {
+          "startLine": 94,
+          "endLine": 94,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "189",
+      "category": "direct",
+      "question": "11 月 5 日真实三轮共有多少模型请求和 read_file 调用？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "6 次模型请求、4 次 read_file。",
+      "referenceRanges": [
+        {
+          "startLine": 104,
+          "endLine": 104,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "190",
+      "category": "direct",
+      "question": "新建追踪目录和文件分别使用什么权限？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "目录 0700、文件 0600。",
+      "referenceRanges": [
+        {
+          "startLine": 14,
+          "endLine": 14,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "191",
+      "category": "direct",
+      "question": "单次 run 与整个 session 分别拥有什么追踪资源？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "每次 run 一份文件和一组 Collector/Writer，整场 session 共享 Store 与目录锁。",
+      "referenceRanges": [
+        {
+          "startLine": 16,
+          "endLine": 16,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "192",
+      "category": "direct",
+      "question": "Runner 的追踪事件经由什么方式同时送到 Collector 和终端？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "同一个回调分发。",
+      "referenceRanges": [
+        {
+          "startLine": 42,
+          "endLine": 42,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "193",
+      "category": "direct",
+      "question": "Collector 按什么顺序分配 sequence？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "按事件接收顺序。",
+      "referenceRanges": [
+        {
+          "startLine": 68,
+          "endLine": 68,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "194",
+      "category": "direct",
+      "question": "Trace Writer 默认的写入批次大小和定时触发间隔是多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "64 KiB 批次，100 ms 定时触发。",
+      "referenceRanges": [
+        {
+          "startLine": 69,
+          "endLine": 69,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "195",
+      "category": "direct",
+      "question": "终止事件和 footer 各自预留多少写入空间？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "各 4 KiB。",
+      "referenceRanges": [
+        {
+          "startLine": 69,
+          "endLine": 69,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "196",
+      "category": "direct",
+      "question": "追踪目录的默认保留期和容量预算是多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "7 天、256 MiB。",
+      "referenceRanges": [
+        {
+          "startLine": 70,
+          "endLine": 70,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "197",
+      "category": "direct",
+      "question": "追踪目录中的未知文件会被清理吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "计入容量预算但不会删除。",
+      "referenceRanges": [
+        {
+          "startLine": 70,
+          "endLine": 70,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "198",
+      "category": "direct",
+      "question": "Trace Store 扫描目录最多接受多少项和多深的层次？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "10000 项，深度 64。",
+      "referenceRanges": [
+        {
+          "startLine": 72,
+          "endLine": 72,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "199",
+      "category": "direct",
+      "question": "Trace Sink 发生写入失败后还能安全重试整个批次吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不能，已写入的前缀不回滚；禁止继续写，但仍尝试关闭。",
+      "referenceRanges": [
+        {
+          "startLine": 73,
+          "endLine": 73,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "200",
+      "category": "direct",
+      "question": "文件已经有完整 footer，能据此判断关闭成功吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不能，footer 在实际关闭前写出。",
+      "referenceRanges": [
+        {
+          "startLine": 74,
+          "endLine": 74,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "201",
+      "category": "direct",
+      "question": "什么条件下 Trace Store 会尝试恢复独占锁？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "锁格式合法，且能确认对应 PID 不存在。",
+      "referenceRanges": [
+        {
+          "startLine": 75,
+          "endLine": 75,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "202",
+      "category": "direct",
+      "question": "Trace Reader 对每个 JSONL 行的长度限制是多少？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "64 KiB。",
+      "referenceRanges": [
+        {
+          "startLine": 77,
+          "endLine": 77,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "203",
+      "category": "direct",
+      "question": "强杀追踪子进程后，Reader 在已写前缀之外报告什么缺失？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "缺少 footer 和 run 终态。",
+      "referenceRanges": [
+        {
+          "startLine": 83,
+          "endLine": 83,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "204",
+      "category": "direct",
+      "question": "11 月 11 日真实 Ollama 冒烟记录产生几份 trace、几次取消终态？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "4 份 trace，1 次 cancelled。",
+      "referenceRanges": [
+        {
+          "startLine": 85,
+          "endLine": 85,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "205",
+      "category": "multi_evidence",
+      "question": "复现 10 月 14 日初始化与 Day 5 工具测试，如何区分两次记录实际使用的 Node.js，Day 5 又怎样避开全局 pnpm 漂移？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "初始化使用项目本地 Node.js 24.21.0，10 月 16 日改用机器 Node.js；Day 5 使用 Node.js 26.11.1，并通过临时 npm 缓存运行项目固定的 pnpm 10.34.7。",
+      "referenceRanges": [
+        {
+          "startLine": 7,
+          "endLine": 9,
+          "sourcePath": "docs/day1-verification.md"
+        },
+        {
+          "startLine": 41,
+          "endLine": 41,
+          "sourcePath": "docs/day1-verification.md"
+        },
+        {
+          "startLine": 30,
+          "endLine": 30,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "206",
+      "category": "multi_evidence",
+      "question": "Day 1 流式模型冒烟通过后，能否据此预期 Day 2 的流式工具调用也受支持？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Day 1 通过普通响应、流式响应和结构化 Schema 检查；Day 2 支持流式普通文本，流式工具调用会返回 unsupported。",
+      "referenceRanges": [
+        {
+          "startLine": 21,
+          "endLine": 23,
+          "sourcePath": "docs/day1-verification.md"
+        },
+        {
+          "startLine": 45,
+          "endLine": 45,
+          "sourcePath": "docs/learning/day-02.md"
+        }
+      ]
+    },
+    {
+      "id": "207",
+      "category": "multi_evidence",
+      "question": "从 Day 1 的结构化展示转到 Day 6 的会话计划，如何启动规划，Day 4 已确立的计划校验和初始状态是什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Day 1 示例输出 task 和 steps；会话使用 /plan <目标>；Day 4 通过 Zod 校验模型 JSON，为步骤分配 ID 和 PENDING。",
+      "referenceRanges": [
+        {
+          "startLine": 25,
+          "endLine": 25,
+          "sourcePath": "docs/day1-verification.md"
+        },
+        {
+          "startLine": 3,
+          "endLine": 3,
+          "sourcePath": "docs/day-06-plan.md"
+        },
+        {
+          "startLine": 13,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "208",
+      "category": "multi_evidence",
+      "question": "能把 Day 1 数十毫秒的调用和后续 RAG 问答耗时直接当作纯生成速度对比吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不能。Day 1 约 74ms 来自模型已加载的小请求；RAG 问答测量还包含进程启动和检索。",
+      "referenceRanges": [
+        {
+          "startLine": 27,
+          "endLine": 27,
+          "sourcePath": "docs/day1-verification.md"
+        },
+        {
+          "startLine": 39,
+          "endLine": 39,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "209",
+      "category": "multi_evidence",
+      "question": "复测取消时，Day 1 用什么验证 CLI 信号，11 月 5 日又验证了工具执行期间取消后的哪些恢复行为？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Day 1 用模拟服务与 SIGINT 集成测试；11 月 5 日验证取消转发、不再发下一次模型请求、丢弃本轮历史且保留此前历史、新轮可用新信号成功。",
+      "referenceRanges": [
+        {
+          "startLine": 23,
+          "endLine": 23,
+          "sourcePath": "docs/day1-verification.md"
+        },
+        {
+          "startLine": 83,
+          "endLine": 83,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "210",
+      "category": "multi_evidence",
+      "question": "初学流式分片应先读哪个文件，会话流式协议最终由哪个结果提供完整文字和工具调用？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "先读 packages/adapters/src/ollama/stream-parser.ts；完整文字、工具调用和统计由 DONE.result 提供。",
+      "referenceRanges": [
+        {
+          "startLine": 31,
+          "endLine": 33,
+          "sourcePath": "docs/day1-verification.md"
+        },
+        {
+          "startLine": 67,
+          "endLine": 67,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "211",
+      "category": "multi_evidence",
+      "question": "Day 2 的两次调用怎样扩展成 Day 3 的连续多工具执行？每轮 assistant 历史怎么保存？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Day 2 固定两次非流式请求；Day 3 循环请求模型、保存带完整调用的 assistant、执行并回传全部工具结果；同一轮 assistant 只保存一次。",
+      "referenceRanges": [
+        {
+          "startLine": 11,
+          "endLine": 11,
+          "sourcePath": "docs/learning/day-02.md"
+        },
+        {
+          "startLine": 8,
+          "endLine": 9,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "212",
+      "category": "multi_evidence",
+      "question": "模型可能产生合法数值却凭空填参时，Day 2 如何校验参数，Day 3 又如何处理校验失败？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "invoke 用 Zod Schema 做运行时校验。校验只能检查类型，不能证明数值有用户依据；普通工具失败回传模型以便修正。",
+      "referenceRanges": [
+        {
+          "startLine": 9,
+          "endLine": 10,
+          "sourcePath": "docs/learning/day-02.md"
+        },
+        {
+          "startLine": 13,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-03.md"
+        },
+        {
+          "startLine": 33,
+          "endLine": 33,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "213",
+      "category": "multi_evidence",
+      "question": "若第一个工具收到取消信号，工具执行器和 Runner 分别要怎样反应？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "执行器结束等待并通知工具，清理定时器和监听器；Runner 不再启动同轮第二个工具，已发生副作用保留。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-02.md"
+        },
+        {
+          "startLine": 26,
+          "endLine": 26,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "214",
+      "category": "multi_evidence",
+      "question": "Day 2 再次请求工具与 Day 3 步数耗尽时，对最后一次工具请求的处理有何不同？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Day 2 再次请求工具时示例失败退出；Day 3 最后一步仍执行全部工具，然后返回 max_steps，不再发总结请求。",
+      "referenceRanges": [
+        {
+          "startLine": 46,
+          "endLine": 47,
+          "sourcePath": "docs/learning/day-02.md"
+        },
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-03.md"
+        }
+      ]
+    },
+    {
+      "id": "215",
+      "category": "multi_evidence",
+      "question": "把曾经执行 add 的旧对话裁剪时，为什么应以用户轮次为单位？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "add 结果由后续请求结合完整上下文生成自然语言。轮次从 user 开始并包含后续 assistant 和 tool，整轮裁剪避免拆散原有工具交互。",
+      "referenceRanges": [
+        {
+          "startLine": 19,
+          "endLine": 19,
+          "sourcePath": "docs/learning/day-02.md"
+        },
+        {
+          "startLine": 9,
+          "endLine": 9,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "216",
+      "category": "multi_evidence",
+      "question": "从单工具取消到多轮会话，信号生命周期怎样避免污染下一轮？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "工具收到超时或取消通知后结束等待并清理定时器和监听器；会话每轮新建 AbortController。",
+      "referenceRanges": [
+        {
+          "startLine": 13,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-02.md"
+        },
+        {
+          "startLine": 26,
+          "endLine": 26,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "217",
+      "category": "multi_evidence",
+      "question": "如果工具不响应超时信号且本轮追踪写入也失败，分别能保证什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "工具等待可以结束，但工具可能继续执行且副作用不会回滚；追踪故障只影响追踪，Agent 继续并收到 CLI 提示。",
+      "referenceRanges": [
+        {
+          "startLine": 47,
+          "endLine": 47,
+          "sourcePath": "docs/learning/day-02.md"
+        },
+        {
+          "startLine": 16,
+          "endLine": 16,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "218",
+      "category": "multi_evidence",
+      "question": "历史为何既不会被 Runner 的数组追加污染，又能在 MAX_STEPS 后用于会话追问？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Runner 先复制输入数组；AgentSession 把正常返回的 COMPLETE 或 MAX_STEPS 完整历史提交保存。",
+      "referenceRanges": [
+        {
+          "startLine": 10,
+          "endLine": 10,
+          "sourcePath": "docs/learning/day-03.md"
+        },
+        {
+          "startLine": 27,
+          "endLine": 27,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "219",
+      "category": "multi_evidence",
+      "question": "早期 Runner 没有存对话时怎样接续，后来由谁保管历史？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "早期调用方显式传入完整历史，每次 run 重新计步；后来 AgentSession 保存历史并管理会话状态。",
+      "referenceRanges": [
+        {
+          "startLine": 27,
+          "endLine": 27,
+          "sourcePath": "docs/learning/day-03.md"
+        },
+        {
+          "startLine": 26,
+          "endLine": 26,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "220",
+      "category": "multi_evidence",
+      "question": "最后一步仍有工具调用而达到上限时，Runner 会做什么，终端会怎样提示？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Runner 执行最后一步全部工具并返回 max_steps，不追加总结；终端提示历史已保存、任务未完成。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-03.md"
+        },
+        {
+          "startLine": 69,
+          "endLine": 69,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "221",
+      "category": "multi_evidence",
+      "question": "把仓库专用工具加进早期 Runner 时，通用运行时与文件系统能力怎样分包？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Core 的 AgentRunner 注入 ModelProvider 与 ToolExecutor；仓库工具放在 packages/code-agent，复用 Core 接口且不把文件系统或 Git 实现引入 Core。",
+      "referenceRanges": [
+        {
+          "startLine": 7,
+          "endLine": 7,
+          "sourcePath": "docs/learning/day-03.md"
+        },
+        {
+          "startLine": 7,
+          "endLine": 7,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "222",
+      "category": "multi_evidence",
+      "question": "普通工具错误与必保消息预算错误分别会到达模型吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "普通工具失败作为结果回传模型；必保消息超预算时明确报错，不请求模型。",
+      "referenceRanges": [
+        {
+          "startLine": 13,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-03.md"
+        },
+        {
+          "startLine": 10,
+          "endLine": 10,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "223",
+      "category": "multi_evidence",
+      "question": "对一个工具密集轮次，模型调用步数和上下文消息额度分别怎么算？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "maxSteps 只数 generate 调用；消息额度是总容量减输出预留与工具定义成本。",
+      "referenceRanges": [
+        {
+          "startLine": 11,
+          "endLine": 11,
+          "sourcePath": "docs/learning/day-03.md"
+        },
+        {
+          "startLine": 7,
+          "endLine": 7,
+          "sourcePath": "docs/learning/day-04.md"
+        }
+      ]
+    },
+    {
+      "id": "224",
+      "category": "multi_evidence",
+      "question": "Day 3 的工具循环支持流式吗，后续会话是怎样取得完整调用的？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Day 3 只支持非流式工具循环；后续 Provider 跨块累积调用，DONE.result 给出完整结果。",
+      "referenceRanges": [
+        {
+          "startLine": 56,
+          "endLine": 56,
+          "sourcePath": "docs/learning/day-03.md"
+        },
+        {
+          "startLine": 67,
+          "endLine": 67,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "225",
+      "category": "multi_evidence",
+      "question": "为什么最后一步无工具返回 complete 不能用于宣告有待办步骤的计划成功？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Runner 的 complete 表示最后一次响应没有工具调用；Day 6 要求计划仍未完成时明确报告，普通文本或退出码 0 都不能当成功证据。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-03.md"
+        },
+        {
+          "startLine": 26,
+          "endLine": 26,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "226",
+      "category": "multi_evidence",
+      "question": "把 agent-demo 和会话 Trace 的输出接到管道时，统计、模型正文和追踪保存路径分别走哪边？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "agent-demo 的模型和工具统计走 stderr；会话模型正文走 stdout，追踪保存路径和诊断走 stderr。",
+      "referenceRanges": [
+        {
+          "startLine": 14,
+          "endLine": 14,
+          "sourcePath": "docs/learning/day-03.md"
+        },
+        {
+          "startLine": 14,
+          "endLine": 14,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "227",
+      "category": "multi_evidence",
+      "question": "把计划接到上下文裁剪后，哪一版计划进模型请求，消息预算原本扣除什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "只附最新计划，计划计入预算；消息预算从总容量扣除输出预留和工具定义成本。",
+      "referenceRanges": [
+        {
+          "startLine": 7,
+          "endLine": 8,
+          "sourcePath": "docs/learning/day-04.md"
+        },
+        {
+          "startLine": 14,
+          "endLine": 14,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "228",
+      "category": "multi_evidence",
+      "question": "怎样从可更新的计划状态走向可核验的实际进度？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Day 4 生成并验证计划、分配稳定 ID 和 PENDING；Day 6 要求依据工具结果更新、保留依据和完整执行历史，区分模型自述与工具证据。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-04.md"
+        },
+        {
+          "startLine": 16,
+          "endLine": 16,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "229",
+      "category": "multi_evidence",
+      "question": "超预算后为什么同样长的输入在 /reset 后仍会失败？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "必保消息放不下会在模型调用前报错；reset 保留系统配置并清空历史，但不扩大预算，短输入可恢复。",
+      "referenceRanges": [
+        {
+          "startLine": 10,
+          "endLine": 10,
+          "sourcePath": "docs/learning/day-04.md"
+        },
+        {
+          "startLine": 84,
+          "endLine": 84,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "230",
+      "category": "multi_evidence",
+      "question": "上下文管理和 RAG 的 1024 输出预留有什么共同限制，RAG 用其余空间放什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "使用启发式估算，预留参与预算而不是模型输出硬上限；RAG 剩余空间装完整证据并编号。",
+      "referenceRanges": [
+        {
+          "startLine": 15,
+          "endLine": 15,
+          "sourcePath": "docs/learning/day-04.md"
+        },
+        {
+          "startLine": 43,
+          "endLine": 43,
+          "sourcePath": "docs/learning/day-04.md"
+        },
+        {
+          "startLine": 342,
+          "endLine": 343
+        },
+        {
+          "startLine": 351,
+          "endLine": 351
+        }
+      ]
+    },
+    {
+      "id": "231",
+      "category": "multi_evidence",
+      "question": "会话清空历史后保留哪些规则，这些 system 消息在裁剪请求里放哪？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "reset 保留系统配置；ContextManager 把 system 消息统一放到请求开头。",
+      "referenceRanges": [
+        {
+          "startLine": 46,
+          "endLine": 46,
+          "sourcePath": "docs/learning/day-04.md"
+        },
+        {
+          "startLine": 84,
+          "endLine": 84,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "232",
+      "category": "multi_evidence",
+      "question": "真实仓库分析在工具成功后仍超预算，结合记录说明现象和当前长轮次的处理。",
+      "expectedStatus": "answered",
+      "expectedAnswer": "8192 实跑在 list_directory/read_file 成功后触发 context_budget_exceeded，改为显式 16384 后两工具成功；长当前轮不会自动裁剪或摘要，超限停止。",
+      "referenceRanges": [
+        {
+          "startLine": 44,
+          "endLine": 44,
+          "sourcePath": "docs/learning/day-04.md"
+        },
+        {
+          "startLine": 51,
+          "endLine": 51,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "233",
+      "category": "multi_evidence",
+      "question": "真实 plan-demo 得到八步计划后，要补哪些证据才能覆盖 Day 6 最小闭环？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "八步都为 pending，只证明计划生成。还要验证执行、状态更新和下一轮使用最新版，以及非法输入、工具失败或取消、预算超限与未完成报告。",
+      "referenceRanges": [
+        {
+          "startLine": 36,
+          "endLine": 36,
+          "sourcePath": "docs/learning/day-04.md"
+        },
+        {
+          "startLine": 23,
+          "endLine": 26,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "234",
+      "category": "multi_evidence",
+      "question": "给 session 接入仓库工具时，边界规则是什么，集成测试怎样证明确实拒绝越界？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "按真实路径关系拒绝父目录、相似前缀、越界链接，git_status 要求仓库根目录。编译后子进程测试使用临时 Git 仓库，验证真实存在的外部文件被拒绝。",
+      "referenceRanges": [
+        {
+          "startLine": 8,
+          "endLine": 8,
+          "sourcePath": "docs/learning/day-05.md"
+        },
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-05.md"
+        },
+        {
+          "startLine": 59,
+          "endLine": 59,
+          "sourcePath": "docs/learning/session-cli.md"
+        }
+      ]
+    },
+    {
+      "id": "235",
+      "category": "multi_evidence",
+      "question": "为什么阶段 A 验收继续留着 Day 5 目录分析失误？当时工具和答案各自表现如何？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "四个工具都成功，模型却漏列前 10 项且未说明截断；验收保留它以区分工具链成功和任务完整性。",
+      "referenceRanges": [
+        {
+          "startLine": 47,
+          "endLine": 49,
+          "sourcePath": "docs/learning/day-05.md"
+        },
+        {
+          "startLine": 35,
+          "endLine": 35,
+          "sourcePath": "docs/day-06-plan.md"
+        }
+      ]
+    },
+    {
+      "id": "236",
+      "category": "multi_evidence",
+      "question": "从 repo-demo 工具诊断到 Trace 文件，哪些数据在两层都不应暴露？Trace 另外排除什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "repo-demo 诊断不打印文件正文或搜索词；Trace 也只选元数据，不存提示词、正文、工具参数或输出、异常 message/stack、finishReason。",
+      "referenceRanges": [
+        {
+          "startLine": 13,
+          "endLine": 13,
+          "sourcePath": "docs/learning/day-05.md"
+        },
+        {
+          "startLine": 68,
+          "endLine": 68,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "237",
+      "category": "multi_evidence",
+      "question": "仓库代码搜索和混合检索关键词路都匹配文字，两者的搜索单位和排序能力有何差别？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "search_code 区分大小写并支持多行、跨块 KMP 和重叠匹配，返回位置；关键词路匹配已索引片段正文，以不同字面子串词项命中数排序。",
+      "referenceRanges": [
+        {
+          "startLine": 11,
+          "endLine": 11,
+          "sourcePath": "docs/learning/day-05.md"
+        },
+        {
+          "startLine": 9,
+          "endLine": 11,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "238",
+      "category": "multi_evidence",
+      "question": "读文件工具和 RAG 文档分片都要处理 Unicode，两个边界策略各管什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "read_file 处理有界读取的 UTF-8 尾部并标记截断；RAG 按 Unicode 码点分片，存 UTF-16 半开区间并保持代理对完整。",
+      "referenceRanges": [
+        {
+          "startLine": 9,
+          "endLine": 9,
+          "sourcePath": "docs/learning/day-05.md"
+        },
+        {
+          "startLine": 19,
+          "endLine": 20,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "239",
+      "category": "multi_evidence",
+      "question": "若交互会话的工作区指到仓库子目录，为什么其他只读工具可用也不代表 Git 状态查询符合要求？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "会话说明 Git 状态要求仓库根目录；仓库工具记录说明这是当前 git_status 解析和接入范围，不代表 Git 本身不能在子目录运行。",
+      "referenceRanges": [
+        {
+          "startLine": 12,
+          "endLine": 12,
+          "sourcePath": "docs/learning/day-05.md"
+        },
+        {
+          "startLine": 118,
+          "endLine": 118
+        }
+      ]
+    },
+    {
+      "id": "240",
+      "category": "multi_evidence",
+      "question": "会话收尾文档为何没有把已有四轮追踪冒烟当作当前默认 40960 上下文的性能验收？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "会话收尾未重新运行真实模型；四轮追踪历史冒烟采用 8192 上下文、qwen3:8b，记录了一次取消但不代表当前 40960 配置。",
+      "referenceRanges": [
+        {
+          "startLine": 7,
+          "endLine": 9,
+          "sourcePath": "docs/learning/session-cli.md"
+        },
+        {
+          "startLine": 85,
+          "endLine": 85,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "241",
+      "category": "multi_evidence",
+      "question": "追踪进程被强杀后读到一段前缀，足以证明完整会话历史已经提交吗？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不足。会话只在 COMPLETE 或 MAX_STEPS 正常返回时提交；强杀实验只恢复已写追踪前缀，并报告缺 footer 和终态。",
+      "referenceRanges": [
+        {
+          "startLine": 27,
+          "endLine": 27,
+          "sourcePath": "docs/learning/session-cli.md"
+        },
+        {
+          "startLine": 83,
+          "endLine": 83,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "242",
+      "category": "multi_evidence",
+      "question": "缺少模型流完成标记与缺少追踪 run 终态，分别由哪一层检查？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Provider 不把缺少完成标记的流作为成功，Runner 消费校验后才发 MODEL_FINISHED；Trace Reader 检查并报告缺失 run 终态等完整性问题。",
+      "referenceRanges": [
+        {
+          "startLine": 67,
+          "endLine": 68,
+          "sourcePath": "docs/learning/session-cli.md"
+        },
+        {
+          "startLine": 77,
+          "endLine": 77,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "243",
+      "category": "multi_evidence",
+      "question": "会话失败时，终端可见文本和追踪诊断分别怎样呈现？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "终端标记已显示的回答不完整且本轮未保存；模型正文仍走 stdout，追踪错误、保存路径和丢弃计数走 stderr。",
+      "referenceRanges": [
+        {
+          "startLine": 69,
+          "endLine": 69,
+          "sourcePath": "docs/learning/session-cli.md"
+        },
+        {
+          "startLine": 14,
+          "endLine": 14,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "244",
+      "category": "multi_evidence",
+      "question": "取消后能立即再次提问，是否意味着上一次追踪文件的关闭和目录锁都已完成？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "会话可在任务收尾后用新信号继续；追踪关闭仍 pending 时保留活动保护，关闭错误报告也不保证句柄已经释放。",
+      "referenceRanges": [
+        {
+          "startLine": 83,
+          "endLine": 83,
+          "sourcePath": "docs/learning/session-cli.md"
+        },
+        {
+          "startLine": 76,
+          "endLine": 76,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "245",
+      "category": "multi_evidence",
+      "question": "比较 11 月 5 日会话三轮和 11 月 11 日追踪四轮，各有什么可数的真实执行证据？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "11 月 5 日有 6 次模型请求、4 次 read_file，并通过临时 HTTP 转发保存原始请求响应；11 月 11 日有 4 个 trace、4 个 footer、3 次 complete 和 1 次 cancelled。",
+      "referenceRanges": [
+        {
+          "startLine": 94,
+          "endLine": 94,
+          "sourcePath": "docs/learning/session-cli.md"
+        },
+        {
+          "startLine": 104,
+          "endLine": 104,
+          "sourcePath": "docs/learning/session-cli.md"
+        },
+        {
+          "startLine": 85,
+          "endLine": 85,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "246",
+      "category": "multi_evidence",
+      "question": "重新导入文档时，Embeddings 和替换事务谁先发生，后续批次失败会怎样？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "每批 16 个做向量化，全部在事务外完成后事务替换；任一批失败或取消不替换旧文档。",
+      "referenceRanges": [
+        {
+          "startLine": 283,
+          "endLine": 286
+        },
+        {
+          "startLine": 9,
+          "endLine": 12,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        },
+        {
+          "startLine": 23,
+          "endLine": 23,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "247",
+      "category": "multi_evidence",
+      "question": "源路径没变与模型标签没变，分别能否证明索引还是同一版本？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "路径和资料集决定文档身份，内容哈希区分内容版本；模型标签指向新权重时即使标签未变也应重建索引。",
+      "referenceRanges": [
+        {
+          "startLine": 288,
+          "endLine": 290
+        },
+        {
+          "startLine": 22,
+          "endLine": 22,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "248",
+      "category": "multi_evidence",
+      "question": "要复现实测文档入库，应先准备哪个临时数据库版本、用哪个命令建表、再用哪个命令写文档？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "使用 PostgreSQL 17 与 pgvector；有建表和扩展权限的账号运行 vector-init，之后用 index-demo 指定路径与资料集。",
+      "referenceRanges": [
+        {
+          "startLine": 283,
+          "endLine": 283
+        },
+        {
+          "startLine": 34,
+          "endLine": 34,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        },
+        {
+          "startLine": 42,
+          "endLine": 45,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        }
+      ]
+    },
+    {
+      "id": "249",
+      "category": "multi_evidence",
+      "question": "要核查模型引用能否定位到冻结文档的原字串，入库留下什么，真实问答怎样验证？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "索引保存来源行号与 UTF-16 半开偏移及原文等；真实问答核对内容哈希，用 UTF-16 区间复原正文。",
+      "referenceRanges": [
+        {
+          "startLine": 14,
+          "endLine": 15,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        },
+        {
+          "startLine": 20,
+          "endLine": 20,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        },
+        {
+          "startLine": 37,
+          "endLine": 37,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "250",
+      "category": "multi_evidence",
+      "question": "拿到 65 个索引片段与 5 个混合检索结果两条日志时，它们各自证明了什么同一路径验收？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "前者证明重复导入后 docs/spec.md 保留 65 个片段；后者证明查询返回 5 个带两路排名的融合结果，首条向量第 8、关键词第 1。",
+      "referenceRanges": [
+        {
+          "startLine": 48,
+          "endLine": 51,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        },
+        {
+          "startLine": 46,
+          "endLine": 47,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        }
+      ]
+    },
+    {
+      "id": "251",
+      "category": "multi_evidence",
+      "question": "索引侧碰上超长片段和查询侧没有预算内证据，两个阶段各如何处理？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "索引端关闭截断，超长片段导致失败并保留旧索引；问答端无预算内证据时跳过模型并返回 insufficient_evidence。",
+      "referenceRanges": [
+        {
+          "startLine": 21,
+          "endLine": 23,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        },
+        {
+          "startLine": 9,
+          "endLine": 10,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "252",
+      "category": "multi_evidence",
+      "question": "切片和最终回答分别限制什么单位，为什么 800 不是给模型的证据条数？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "切片每块最多 800 个 Unicode 码点，默认无重叠；问答从 RRF 前 20 重排取前 5 个，再按预算构建证据。",
+      "referenceRanges": [
+        {
+          "startLine": 19,
+          "endLine": 19,
+          "sourcePath": "docs/learning/rag-ingestion.md"
+        },
+        {
+          "startLine": 5,
+          "endLine": 7,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "253",
+      "category": "multi_evidence",
+      "question": "同一个片段从 RRF 去重到后续证据筛选，排名经历哪两套规则？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "融合按片段去重并累加每路 1/(60+rank)，同分按稳定 ID；之后按正文词项覆盖率、标题匹配数和原排名重排前 20，取前 5。",
+      "referenceRanges": [
+        {
+          "startLine": 13,
+          "endLine": 16,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        },
+        {
+          "startLine": 5,
+          "endLine": 6,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "254",
+      "category": "multi_evidence",
+      "question": "混合检索一侧失败与两路成功但无证据，在问答链路中应该怎样区分？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "单路失败会取消共享信号、整体失败，不能输出另一侧；无预算内证据是合法的 insufficient_evidence，并跳过回答调用。",
+      "referenceRanges": [
+        {
+          "startLine": 25,
+          "endLine": 25,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        },
+        {
+          "startLine": 9,
+          "endLine": 11,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "255",
+      "category": "multi_evidence",
+      "question": "路径过滤找不到文档，与两路命中同一文档不同版本时分别应期待什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不存在的来源过滤得到 insufficient_evidence；发现同文档多版本时提示重试，不把冲突当证据不足。",
+      "referenceRanges": [
+        {
+          "startLine": 10,
+          "endLine": 10,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        },
+        {
+          "startLine": 25,
+          "endLine": 25,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        },
+        {
+          "startLine": 48,
+          "endLine": 48,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "256",
+      "category": "multi_evidence",
+      "question": "想解释真实命中中“向量第 8、关键词第 1”怎样影响候选，应看哪些字段，打开 rag-query 的诊断写到哪里？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "看 vectorRank、keywordRank 和 score；可用 --explain 看两路排名与重排诊断，输出在 stderr。",
+      "referenceRanges": [
+        {
+          "startLine": 16,
+          "endLine": 16,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        },
+        {
+          "startLine": 47,
+          "endLine": 47,
+          "sourcePath": "docs/learning/hybrid-search.md"
+        },
+        {
+          "startLine": 348,
+          "endLine": 349
+        }
+      ]
+    },
+    {
+      "id": "257",
+      "category": "multi_evidence",
+      "question": "如何确认引用校验抓到漏引，之后在哪一层做了改善？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "未知或缺失引用返回 invalid_citations、退出码 1，抑制原始正文；实跑首轮报告 missing_citation，随后在回答提示加入 [S1] 示例和本轮引用要求。",
+      "referenceRanges": [
+        {
+          "startLine": 346,
+          "endLine": 349
+        },
+        {
+          "startLine": 26,
+          "endLine": 29,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "258",
+      "category": "multi_evidence",
+      "question": "查不到可用片段的真实问答和模型生成未知引用，分别应期待何种状态、退出码与引用情况？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "资料不足示例是 insufficient_evidence、无引用、退出码 0；未知编号是 invalid_citations、退出码 1，原始正文不输出。",
+      "referenceRanges": [
+        {
+          "startLine": 343,
+          "endLine": 346
+        },
+        {
+          "startLine": 46,
+          "endLine": 48,
+          "sourcePath": "docs/learning/rag-answer.md"
+        }
+      ]
+    },
+    {
+      "id": "259",
+      "category": "multi_evidence",
+      "question": "现场为一个会话开启追踪后，文件放哪里，每轮与整个会话分别分配什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "用 session --trace，工作区 .agent/traces 保存；每 run 一份文件和 Collector/Writer，session 共享 Store 与目录锁。",
+      "referenceRanges": [
+        {
+          "startLine": 239,
+          "endLine": 239
+        },
+        {
+          "startLine": 14,
+          "endLine": 14,
+          "sourcePath": "docs/learning/trace-collector.md"
+        },
+        {
+          "startLine": 16,
+          "endLine": 16,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "260",
+      "category": "multi_evidence",
+      "question": "用户用 trace-read 遇到超长行和缺终态时，Reader 有什么上限、CLI 怎样退出？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "Reader 限制单行 64 KiB，并报告超长与缺失终态；完整性异常使 trace-read 返回非零退出码。",
+      "referenceRanges": [
+        {
+          "startLine": 241,
+          "endLine": 241
+        },
+        {
+          "startLine": 77,
+          "endLine": 77,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "261",
+      "category": "multi_evidence",
+      "question": "追踪目录容量已经不足时，事件是否继续进入队列，旧文件和未知文件又怎样处理？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "普通事件拒绝并统计丢弃，终态及 footer 使用预留空间；清理在相关生命周期触发，优先删除已关闭的旧追踪，未知文件只计预算。",
+      "referenceRanges": [
+        {
+          "startLine": 243,
+          "endLine": 243
+        },
+        {
+          "startLine": 70,
+          "endLine": 71,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "262",
+      "category": "multi_evidence",
+      "question": "关闭等待到 5 秒时已经有 footer，能否认定文件关闭且目录保护解除？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "不能。5 秒是关闭等待超时，后台 IO 可能继续；footer 先于关闭写出，pending 时保护仍在。",
+      "referenceRanges": [
+        {
+          "startLine": 243,
+          "endLine": 243
+        },
+        {
+          "startLine": 74,
+          "endLine": 74,
+          "sourcePath": "docs/learning/trace-collector.md"
+        },
+        {
+          "startLine": 76,
+          "endLine": 76,
+          "sourcePath": "docs/learning/trace-collector.md"
+        }
+      ]
+    },
+    {
+      "id": "263",
+      "category": "multi_evidence",
+      "question": "当团队切换工作区时，长期记忆范围与只读工具路径限制分别依据什么？",
+      "expectedStatus": "answered",
+      "expectedAnswer": "记忆作用域由工作区规范绝对路径决定，换路径获得独立范围；只读工具解析真实路径并检查路径关系，拒绝越界目标。",
+      "referenceRanges": [
+        {
+          "startLine": 139,
+          "endLine": 139
+        },
+        {
+          "startLine": 148,
+          "endLine": 148
+        },
+        {
+          "startLine": 8,
+          "endLine": 8,
+          "sourcePath": "docs/learning/day-05.md"
+        }
+      ]
+    },
+    {
+      "id": "264",
+      "category": "unanswerable",
+      "question": "Day 1 那次约 74 ms 的普通请求，首次冷启动从启动进程到生成第一个字用了多少毫秒？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "记录只给出模型已加载后的小请求耗时，没有冷启动到首字的测量。",
+      "referenceRanges": []
+    },
+    {
+      "id": "265",
+      "category": "unanswerable",
+      "question": "Day 2 的 add 冒烟中，第一次模型请求使用的 Ollama 服务版本是什么？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "Day 2 反馈没有附服务版本，其他学习日的环境不能断定为当次版本。",
+      "referenceRanges": []
+    },
+    {
+      "id": "266",
+      "category": "unanswerable",
+      "question": "Day 3 修改系统提示后，连续 100 次带未赋值变量的加法请求，完整化简率是多少？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "材料没有这一批重复实验或完整化简率。",
+      "referenceRanges": []
+    },
+    {
+      "id": "267",
+      "category": "unanswerable",
+      "question": "Day 4 的 plan-demo 真实运行生成八步计划时，输入和输出各用了多少 token？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "记录未采集 token 使用量。",
+      "referenceRanges": []
+    },
+    {
+      "id": "268",
+      "category": "unanswerable",
+      "question": "Day 5 的真实 repo-demo 四工具验证，从接收输入到最终输出用了多少毫秒？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "该次验证没有采集完整耗时。",
+      "referenceRanges": []
+    },
+    {
+      "id": "269",
+      "category": "unanswerable",
+      "question": "11 月 5 日三轮会话实验中，第二轮模型服务端排队延迟是多少？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "记录仅给出含临时 HTTP 转发和终端在内的观测耗时，没有单独采集服务端排队延迟。",
+      "referenceRanges": []
+    },
+    {
+      "id": "270",
+      "category": "unanswerable",
+      "question": "Day 6 的 update_plan 工具上线后，在一百个真实修复任务中的计划误更新率是多少？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "材料说明工具已接入，未提供这一百个任务的实验或误更新率。",
+      "referenceRanges": []
+    },
+    {
+      "id": "271",
+      "category": "unanswerable",
+      "question": "向量文档规模增加到一百万个片段时，当前精确扫描的 p99 查询耗时是多少？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "没有百万片段条件下的 p99 实测。",
+      "referenceRanges": []
+    },
+    {
+      "id": "272",
+      "category": "unanswerable",
+      "question": "混合检索基线改用 BM25 后，在本仓库固定问题集上的准确率提升了多少？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "基线未使用 BM25，快照未提供这项对照结果。",
+      "referenceRanges": []
+    },
+    {
+      "id": "273",
+      "category": "unanswerable",
+      "question": "11 月 24 日有证据问答的两次成功运行，Ollama 各用了多少输入 token 和输出 token？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "快照给出运行耗时和上下文配置，没有分别报告两次实际 token 用量。",
+      "referenceRanges": []
+    },
+    {
+      "id": "274",
+      "category": "unanswerable",
+      "question": "当前项目线上 Ollama 实例配置了哪些 API 网关限流规则？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "材料没有线上 Ollama 实例的 API 网关限流配置。",
+      "referenceRanges": []
+    },
+    {
+      "id": "275",
+      "category": "unanswerable",
+      "question": "文档导入流程中，线上 Embedding 队列最多允许多少个不同用户同时导入资料？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "材料说明批次大小和同文档事务锁，未提供线上用户并发限制。",
+      "referenceRanges": []
+    },
+    {
+      "id": "276",
+      "category": "unanswerable",
+      "question": "把 UTF-8 文档导入 pgvector 后，Ansible 生产备份任务每天在几点开始？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "材料没有记录 Ansible 或生产备份任务计划。",
+      "referenceRanges": []
+    },
+    {
+      "id": "277",
+      "category": "unanswerable",
+      "question": "Trace 在每次 write 延迟 10 ms 的实验中，进程的峰值 RSS 是多少 MiB？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "只报告了待写字节高水位等队列指标，没有进程 RSS 测量。",
+      "referenceRanges": []
+    },
+    {
+      "id": "278",
+      "category": "unanswerable",
+      "question": "追踪诊断文件写完后，当前远程归档桶的名称和区域是什么？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "文档描述本地追踪，且当前没有远程上传；没有归档桶信息。",
+      "referenceRanges": []
+    },
+    {
+      "id": "279",
+      "category": "unanswerable",
+      "question": "换成 macOS 上的 APFS 后，Trace 关闭失败的发生概率实测是多少？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "快照未给出 APFS 下的关闭失败率。",
+      "referenceRanges": []
+    },
+    {
+      "id": "280",
+      "category": "unanswerable",
+      "question": "学习路线安排的 #18 实际学习投入精确到分钟累计是多少？",
+      "expectedStatus": "insufficient_evidence",
+      "expectedAnswer": "路线给的是目标预算和日期，没有记录 #18 已实际累计投入的分钟数。",
       "referenceRanges": []
     }
   ]

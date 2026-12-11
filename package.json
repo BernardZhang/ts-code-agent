@@ -8,6 +8,7 @@
     "dev": "pnpm build && tsx apps/cli/src/main.ts",
     "start": "node apps/cli/dist/main.js",
     "test": "pnpm build && vitest run",
+    "rag:init": "node scripts/rag-init.ts",
     "rag:case": "node scripts/rag-case.ts",
     "rag:eval": "node scripts/rag-review.ts --auto",
     "rag:review": "node scripts/rag-review.ts",

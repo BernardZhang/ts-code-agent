@@ -5,7 +5,7 @@ import fixture from '../tests/fixtures/rag/issue-18-smoke.json' with { type: 'js
 
 const HELP_OPTION = '--help';
 const INTERRUPT_SIGNAL = 'SIGINT';
-const usage = '用法：pnpm rag:case <样本编号 01–30> [rag-query 参数]';
+const usage = `用法：pnpm rag:case <样本编号 01–${fixture.samples.length}> [rag-query 参数]`;
 
 function run(args: readonly string[]): number {
   const [input, ...options] = args;
