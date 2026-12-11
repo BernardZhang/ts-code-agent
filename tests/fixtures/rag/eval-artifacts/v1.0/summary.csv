@@ -1,0 +1,2 @@
+version,fixture,commit,dataset_size,accuracy,status_consistency,recall_top5,recall_top20,mrr,multi_evidence_accuracy,unanswerable_accuracy,cite_cover_all,p95_latency_s,avg_latency_s,judge_model,human_reviewed,artifact_url,note
+v1.0,issue-18-v1,,280,0.775,0.943,0.754,0.850,0.600,0.633,0.750,0.558,11.43,7.87,qwen3:8b,no,,baseline 首轮基线，自动判分
