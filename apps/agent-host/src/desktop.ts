@@ -14,10 +14,10 @@ import {
   loadDesktopWorkspace,
   saveDesktopWorkspace,
 } from './desktop-workspace.js';
+import { DESKTOP_PAGE, resolveDesktopPage } from './desktop-dev.js';
 import { startDesktopHost } from './desktop-host-client.js';
 
 const SCHEME = 'agent-ui';
-const PAGE = SCHEME + '://workbench/';
 const CHANNEL = 'agent:task-request';
 const SELECT_WORKSPACE = 'agent:select-workspace';
 const assetPath = /^\/assets\/[a-zA-Z0-9_-]+\.(?:js|css)$/u;
@@ -63,6 +63,8 @@ async function serveAsset(request: Request) {
 
 async function launch() {
   await app.whenReady();
+  const page = resolveDesktopPage(process.env.AGENT_UI_DEV_SERVER_URL);
+  const isDevelopment = page !== DESKTOP_PAGE;
   const data = resolve(
     process.env.AGENT_UI_STATE_DIR ?? join(app.getPath('userData'), 'state'),
   );
@@ -100,7 +102,9 @@ async function launch() {
       minHeight: 540,
       webPreferences: {
         preload: fileURLToPath(
-          new URL('./desktop-preload.cjs', import.meta.url),
+          isDevelopment
+            ? new URL('./desktop-preload.cjs', import.meta.url)
+            : new URL('../dist/preload/index.cjs', import.meta.url),
         ),
         sandbox: true,
         contextIsolation: true,
@@ -108,17 +112,23 @@ async function launch() {
         webviewTag: false,
       },
     });
-    window.webContents.on('will-navigate', (event) => event.preventDefault());
-    window.webContents.on('will-frame-navigate', (event) =>
-      event.preventDefault(),
-    );
+    window.webContents.on('will-navigate', (event) => {
+      if (event.url !== page) {
+        event.preventDefault();
+      }
+    });
+    window.webContents.on('will-frame-navigate', (event) => {
+      if (!event.isMainFrame || event.url !== page) {
+        event.preventDefault();
+      }
+    });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     function validateSender(event: Electron.IpcMainInvokeEvent) {
       if (
         event.sender !== window.webContents ||
         !event.senderFrame ||
         event.senderFrame !== event.sender.mainFrame ||
-        event.senderFrame.url !== PAGE
+        event.senderFrame.url !== page
       ) {
         throw new Error('IPC sender rejected.');
       }
@@ -202,7 +212,10 @@ async function launch() {
       },
     );
     window.once('closed', () => app.quit());
-    await window.loadURL(PAGE);
+    await window.loadURL(page);
+    if (isDevelopment) {
+      window.webContents.openDevTools({ mode: 'detach' });
+    }
   } catch (error) {
     await host.close();
     throw error;

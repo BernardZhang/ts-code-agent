@@ -12,6 +12,7 @@ export class RunActivity {
       label: string;
       requestId?: string;
       reply: string;
+      inputTokens: (number | null)[];
       lastPublished: number;
     }
   >();
@@ -58,6 +59,7 @@ export class RunActivity {
       label,
       ...(requestId ? { requestId } : {}),
       reply: '',
+      inputTokens: [],
       lastPublished: 0,
     });
     this.push(id, label, ActivityStatus.RUNNING, 'begin');
@@ -82,6 +84,18 @@ export class RunActivity {
       run.lastPublished = now;
       this.publish();
     }
+  }
+
+  recordInputTokens(id: string, count: number | null) {
+    const run = this.active.get(id);
+    if (run && !run.controller.signal.aborted) {
+      run.inputTokens.push(count);
+      this.publish();
+    }
+  }
+
+  inputTokens(id: string) {
+    return this.active.get(id)?.inputTokens.slice() ?? [];
   }
 
   finish(id: string, success: boolean, detail?: string) {
@@ -120,11 +134,13 @@ export class RunActivity {
       hostId: this.journal.hostId,
       seq: events.at(-1)?.seq ?? 0,
       active: [...this.active].map(
-        ([id, { label, controller, requestId, reply }]) => ({
+        ([id, { label, controller, requestId, reply, inputTokens }]) => ({
           id,
           label,
           stopping: controller.signal.aborted,
-          ...(requestId ? { requestId, reply } : {}),
+          ...(requestId
+            ? { requestId, reply, inputTokens: inputTokens.slice() }
+            : {}),
         }),
       ),
       events,

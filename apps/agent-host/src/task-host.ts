@@ -110,6 +110,7 @@ export async function createTaskHost(
   workspace?: () => ResolvedWorkspace | WorkspaceAccessError | undefined,
   readModelCatalog?: ReadModelCatalog,
   readPickedProjectWorkspace?: () => ResolvedWorkspace | undefined,
+  readDefaultRunner = () => (canRunTask() ? runTask : undefined),
 ) {
   const activity = new RunActivity(databasePath);
   let tasks: TaskStateStore;
@@ -157,10 +158,8 @@ export async function createTaskHost(
     activity.close();
     throw error;
   }
-  let runningTask: AbortController | undefined;
-  let runningCheck: AbortController | undefined;
   const inFlight = new Set<Promise<TaskHostResponse>>();
-  const deliveryInFlight = new Set<string>();
+  const taskOperations = new Map<string, string>();
   const shutdown = new AbortController();
 
   async function discardUnregisteredCandidate(
@@ -399,27 +398,16 @@ export async function createTaskHost(
       if (input.projectId && !project) {
         return json(404, { code: 'projectNotFound' });
       }
-      const run = project
-        ? projectRunner(project)
-        : canRunTask()
-          ? runTask
-          : undefined;
+      const run = project ? projectRunner(project) : readDefaultRunner();
       if (!run) {
         return json(503, { code: 'workspaceNotConfigured' });
-      }
-      if (runningTask) {
-        return json(409, { code: 'taskRunning' });
       }
 
       const modelError = await validateSelectedModel(input.model);
       if (modelError) {
         return modelError;
       }
-      if (runningTask) {
-        return json(409, { code: 'taskRunning' });
-      }
       const controller = new AbortController();
-      runningTask = controller;
       const signal = AbortSignal.any([controller.signal, shutdown.signal]);
       const id = activity.begin('生成候选', controller, input.runRequestId);
       let completed = false;
@@ -436,6 +424,7 @@ export async function createTaskHost(
           input.context,
           input.model,
           input.runRequestId ? (delta) => activity.reply(id, delta) : undefined,
+          (count) => activity.recordInputTokens(id, count),
         );
         signal.throwIfAborted();
         tasks.register(
@@ -443,6 +432,7 @@ export async function createTaskHost(
           candidate.task,
           input.goal,
           project?.id,
+          activity.inputTokens(id),
         );
         completed = true;
         tasks.forgetCandidate(
@@ -457,17 +447,24 @@ export async function createTaskHost(
           error.reply
         ) {
           completed = true;
-          return json(200, { reply: error.reply });
+          const inputTokens = activity.inputTokens(id);
+          return json(200, {
+            reply: error.reply,
+            ...(inputTokens.length ? { inputTokens } : {}),
+          });
         }
         const failure = diagnoseCandidateFailure(error, signal);
         failureDetail = failure.detail;
-        return json(422, failure);
+        const inputTokens = activity.inputTokens(id);
+        return json(422, {
+          ...failure,
+          ...(inputTokens.length ? { inputTokens } : {}),
+        });
       } finally {
         if (!completed) {
           await discardUnregisteredCandidate(candidate);
         }
         activity.finish(id, completed, failureDetail);
-        runningTask = undefined;
       }
     }
     const historical = method === 'GET' ? HISTORICAL_DIFF.exec(path) : null;
@@ -590,31 +587,20 @@ export async function createTaskHost(
       if (!input) {
         return json(400, { code: 'invalidRevision' });
       }
-      if (runningTask || runningCheck) {
-        return json(409, { code: 'taskRunning' });
+      const run = project ? projectRunner(project) : readDefaultRunner();
+      if (!run) {
+        return json(503, { code: 'workspaceNotConfigured' });
       }
       const modelError = await validateSelectedModel(input.model);
       if (modelError) {
         return modelError;
       }
-      if (runningTask || runningCheck) {
-        return json(409, { code: 'taskRunning' });
-      }
       const task = tasks.read(taskId);
       if (task.snapshot.revision !== input.revision) {
         return json(409, { code: 'staleRevision' });
       }
-      const run = project
-        ? projectRunner(project)
-        : canRunTask()
-          ? runTask
-          : undefined;
-      if (!run) {
-        return json(503, { code: 'workspaceNotConfigured' });
-      }
       const controller = new AbortController();
       const signal = AbortSignal.any([controller.signal, shutdown.signal]);
-      runningTask = controller;
       const id = activity.begin(
         '修订候选 · ' + taskId,
         controller,
@@ -634,6 +620,7 @@ export async function createTaskHost(
           input.context,
           input.model,
           input.runRequestId ? (delta) => activity.reply(id, delta) : undefined,
+          (count) => activity.recordInputTokens(id, count),
         );
         signal.throwIfAborted();
         const next = generated.task.snapshot;
@@ -647,6 +634,7 @@ export async function createTaskHost(
             verification: null,
           },
           input.feedback,
+          activity.inputTokens(id),
         );
         completed = true;
         tasks.forgetCandidate(generated.task.root, next.candidateId);
@@ -666,17 +654,24 @@ export async function createTaskHost(
           error.reply
         ) {
           completed = true;
-          return json(200, { reply: error.reply });
+          const inputTokens = activity.inputTokens(id);
+          return json(200, {
+            reply: error.reply,
+            ...(inputTokens.length ? { inputTokens } : {}),
+          });
         }
         const failure = diagnoseCandidateFailure(error, signal);
         failureDetail = failure.detail;
-        return json(422, failure);
+        const inputTokens = activity.inputTokens(id);
+        return json(422, {
+          ...failure,
+          ...(inputTokens.length ? { inputTokens } : {}),
+        });
       } finally {
         if (!completed) {
           await discardUnregisteredCandidate(generated);
         }
         activity.finish(id, completed, failureDetail);
-        runningTask = undefined;
       }
     }
     if (
@@ -763,11 +758,7 @@ export async function createTaskHost(
       if (!input) {
         return json(400, { code: 'invalidVerification' });
       }
-      if (runningCheck) {
-        return json(409, { code: 'verificationRunning' });
-      }
       const controller = new AbortController();
-      runningCheck = controller;
       const signal = AbortSignal.any([controller.signal, shutdown.signal]);
       const id = activity.begin('隔离验证 · ' + taskId, controller);
       let completed = false;
@@ -796,7 +787,6 @@ export async function createTaskHost(
         throw error;
       } finally {
         activity.finish(id, completed);
-        runningCheck = undefined;
       }
     }
     if (method === 'POST' && (action === 'approve' || action === 'review')) {
@@ -912,24 +902,34 @@ export async function createTaskHost(
         return Promise.resolve(json(503, { code: 'hostClosing' }));
       }
       const [, taskId, action] = TASK_PATH.exec(path) ?? [];
-      const deliveryTask =
+      const operation =
         method === 'POST' &&
-        (action === 'approve' ||
+        taskId &&
+        (action === 'revise' ||
+          action === 'verify' ||
+          action === 'approve' ||
           action === 'resume-delivery' ||
           action === 'withdraw-delivery')
-          ? taskId
+          ? { taskId, action }
           : undefined;
-      if (deliveryTask && deliveryInFlight.has(deliveryTask)) {
-        return Promise.resolve(json(409, { code: 'deliveryInProgress' }));
-      }
-      if (deliveryTask) {
-        deliveryInFlight.add(deliveryTask);
+      if (operation) {
+        const active = taskOperations.get(operation.taskId);
+        if (active) {
+          const code =
+            active === 'verify' && operation.action === 'verify'
+              ? 'verificationRunning'
+              : active === 'revise' || active === 'verify'
+                ? 'taskRunning'
+                : 'deliveryInProgress';
+          return Promise.resolve(json(409, { code }));
+        }
+        taskOperations.set(operation.taskId, operation.action);
       }
       const request = dispatch(method, path, contentType, body)
         .catch(() => json(500, { code: 'hostError' }))
         .finally(() => {
-          if (deliveryTask) {
-            deliveryInFlight.delete(deliveryTask);
+          if (operation) {
+            taskOperations.delete(operation.taskId);
           }
         });
       inFlight.add(request);

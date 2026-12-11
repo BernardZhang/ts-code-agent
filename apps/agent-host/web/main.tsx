@@ -21,13 +21,47 @@ import './projects.css';
 import { ProjectDialog } from './project-dialog.js';
 import { FileReviewPanel } from './file-review-panel.js';
 
+type InputTokens = readonly (number | null)[];
+type ReplyTurn = TaskReplyContext & { inputTokens?: InputTokens };
+
+function ModelInputUsage({ counts }: { counts: InputTokens | undefined }) {
+  if (!counts?.length) {
+    return null;
+  }
+  const format = (count: number | null) =>
+    count === null ? '未报告' : count.toLocaleString();
+  return (
+    <small className="model-input-usage">
+      输入 token{' '}
+      {counts.length === 1
+        ? format(counts[0] ?? null)
+        : counts
+            .map((count, index) => `第 ${index + 1} 次 ${format(count)}`)
+            .join(' · ')}
+    </small>
+  );
+}
+
 interface ProjectTaskDraft {
   id: string;
   projectId: string;
   title: string;
-  input: string;
-  replies: TaskReplyContext[];
 }
+
+interface ConversationState {
+  input: string;
+  replies: ReplyTurn[];
+  sending?: { text: string; id: string; at: number } | undefined;
+  busy?: boolean;
+  error?: string | undefined;
+  errorDetail?: string | undefined;
+  failedInputTokens?: InputTokens | undefined;
+  notice?: string | undefined;
+}
+
+const emptyConversation: ConversationState = { input: '', replies: [] };
+const taskScope = (id: string) => 'task:' + id;
+const draftScope = (id: string) => 'draft:' + id;
 
 interface TaskSummary {
   taskId: string;
@@ -36,7 +70,8 @@ interface TaskSummary {
 }
 interface Task {
   goal: string | null;
-  feedback: { text: string; candidateId: string }[];
+  inputTokens?: InputTokens;
+  feedback: { text: string; candidateId: string; inputTokens?: InputTokens }[];
   taskId: string;
   parent: string;
   snapshot: DeliverySnapshot;
@@ -61,6 +96,7 @@ interface ActivitySnapshot {
     stopping: boolean;
     requestId?: string;
     reply?: string;
+    inputTokens?: InputTokens;
   }[];
   events: {
     id: string;
@@ -113,6 +149,7 @@ class HostRequestError extends Error {
   constructor(
     code: string,
     readonly detail?: string,
+    readonly inputTokens?: InputTokens,
   ) {
     super(code);
   }
@@ -134,6 +171,7 @@ async function response(path: string, init?: RequestInit) {
     throw new HostRequestError(
       error.code,
       typeof error.detail === 'string' ? error.detail : undefined,
+      error.inputTokens,
     );
   }
   return result;
@@ -186,19 +224,38 @@ function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectId, setProjectId] = useState('');
   const [projectDrafts, setProjectDrafts] = useState<ProjectTaskDraft[]>([]);
-  const [selectedDraftId, setSelectedDraftId] = useState('');
+  const [selectedDraftId, setSelectedDraftId] = useState<string>(() =>
+    crypto.randomUUID(),
+  );
   const [projectDialog, setProjectDialog] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [sending, setSending] = useState<{
-    text: string;
-    id: string;
-    at: number;
-  }>();
+  const [conversations, setConversations] = useState<
+    Record<string, ConversationState>
+  >({});
+  const runningScopes = useRef(new Set<string>());
   const [elapsed, setElapsed] = useState(0);
-  const [replies, setReplies] = useState<TaskReplyContext[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const conversationRef = useRef<HTMLElement>(null);
+  const threadRef = useRef<HTMLElement>(null);
+  const following = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+
+  const jumpToLatest = useCallback(() => {
+    following.current = true;
+    setShowJump(false);
+    const conversation = conversationRef.current;
+    if (conversation) {
+      conversation.scrollTop = conversation.scrollHeight;
+    }
+  }, []);
+
+  function onConversationScroll(event: React.UIEvent<HTMLElement>) {
+    const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+    following.current = scrollHeight - clientHeight - scrollTop <= 4;
+    setShowJump(!following.current);
+  }
   const [canStart, setCanStart] = useState(false);
   const [models, setModels] = useState<string[]>();
   const [selectedModel, setSelectedModel] = useState('');
@@ -207,14 +264,91 @@ function App() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [workspaceUnavailable, setWorkspaceUnavailable] = useState(false);
   const [canVerify, setCanVerify] = useState(false);
-  const [goal, setGoal] = useState('');
-  const [feedback, setFeedback] = useState('');
   const [history, setHistory] = useState<DeliverySnapshot[]>([]);
   const [pastPatch, setPastPatch] = useState<{
     candidateId: string;
     text: string;
   }>();
   const [selection, setSelection] = useState('');
+  const scope = selection ? taskScope(selection) : draftScope(selectedDraftId);
+  const locationRef = useRef({ selection, scope });
+  const {
+    input,
+    replies,
+    sending,
+    busy,
+    error,
+    errorDetail,
+    failedInputTokens,
+    notice,
+  } = conversations[scope] ?? emptyConversation;
+  const goal = input;
+  const feedback = input;
+  function updateConversation(
+    patch:
+      | Partial<ConversationState>
+      | ((previous: ConversationState) => Partial<ConversationState>),
+    target = scope,
+  ) {
+    setConversations((current) => {
+      const previous = current[target] ?? emptyConversation;
+      return {
+        ...current,
+        [target]: {
+          ...previous,
+          ...(typeof patch === 'function' ? patch(previous) : patch),
+        },
+      };
+    });
+  }
+
+  function beginOperation() {
+    if (runningScopes.current.has(scope)) {
+      return false;
+    }
+    runningScopes.current.add(scope);
+    updateConversation({
+      busy: true,
+      error: undefined,
+      errorDetail: undefined,
+      failedInputTokens: undefined,
+      notice: undefined,
+    });
+    return true;
+  }
+
+  function finishOperation() {
+    runningScopes.current.delete(scope);
+    setConversations((current) => {
+      const previous = current[scope];
+      return previous
+        ? {
+            ...current,
+            [scope]: { ...previous, busy: false, sending: undefined },
+          }
+        : current;
+    });
+  }
+
+  function setLocation(
+    nextTask: string,
+    nextProject: string,
+    nextDraftId: string,
+  ) {
+    locationRef.current = {
+      selection: nextTask,
+      scope: nextTask ? taskScope(nextTask) : draftScope(nextDraftId),
+    };
+    setSelection(nextTask);
+    setProjectId(nextProject);
+    setSelectedDraftId(nextDraftId);
+  }
+
+  function setGoal(next: string) {
+    updateConversation({ input: next });
+  }
+  const setFeedback = setGoal;
+
   const [view, setView] = useState<View>('diff');
   const [task, setTask] = useState<Task>();
   const [selectedFile, setSelectedFile] = useState('');
@@ -263,10 +397,7 @@ function App() {
   useEffect(() => {
     setSelectedFile('');
   }, [candidateId, panelRoot, workspace?.path]);
-  const [error, setError] = useState('');
-  const [errorDetail, setErrorDetail] = useState('');
-  const [notice, setNotice] = useState('');
-  const [busy, setWorking] = useState(false);
+  const [selectingWorkspace, setSelectingWorkspace] = useState(false);
   const [activity, setActivity] = useState<ActivitySnapshot>();
   const lastActivity = useRef<ActivitySnapshot | undefined>(undefined);
   const reconnecting = useRef(false);
@@ -276,15 +407,18 @@ function App() {
   const [withdrawing, setWithdrawing] = useState(false);
   const working = busy || !connected;
 
-  const showError = (reason: unknown) => {
-    if (reason instanceof HostRequestError && reason.detail) {
-      setError(reason.message);
-      setErrorDetail(reason.detail);
-      return;
-    }
-    setError(reason instanceof Error ? reason.message : 'hostError');
-    setErrorDetail('');
-  };
+  function showError(reason: unknown, target = scope) {
+    updateConversation(
+      {
+        error: reason instanceof Error ? reason.message : 'hostError',
+        errorDetail:
+          reason instanceof HostRequestError ? reason.detail : undefined,
+        failedInputTokens:
+          reason instanceof HostRequestError ? reason.inputTokens : undefined,
+      },
+      target,
+    );
+  }
 
   async function readTask(id: string) {
     return { details: (await (await response('/tasks/' + id)).json()) as Task };
@@ -306,8 +440,13 @@ function App() {
         setWorkspaceUnavailable(Boolean(workspaceUnavailable));
         setCanVerify(canVerify);
         setTasks(tasks);
-        setSelection(taskIds[0] ?? '');
-        setProjectId(tasks[0]?.projectId ?? '');
+        if (
+          locationRef.current.scope === scope &&
+          taskIds[0] &&
+          !runningScopes.current.has(scope)
+        ) {
+          setLocation(taskIds[0], tasks[0]?.projectId ?? '', selectedDraftId);
+        }
       },
       showError,
     );
@@ -339,12 +478,8 @@ function App() {
     setTask(undefined);
     setConfirmed(false);
     setWithdrawing(false);
-    setFeedback('');
     setHistory([]);
     setPastPatch(undefined);
-    setError('');
-    setErrorDetail('');
-    setNotice('');
     setSelectedFile('');
     if (!selection) {
       return;
@@ -410,10 +545,26 @@ function App() {
           setCanStart(data.canStart);
           setWorkspace(data.workspace);
           setWorkspaceUnavailable(Boolean(data.workspaceUnavailable));
-          if (selection && !busy) {
-            const { details } = await readTask(selection);
-            if (!stopped) {
-              setTask(details);
+          const focused = locationRef.current;
+          if (focused.selection && !runningScopes.current.has(focused.scope)) {
+            try {
+              const { details } = await readTask(focused.selection);
+              if (
+                !stopped &&
+                locationRef.current === focused &&
+                !runningScopes.current.has(focused.scope)
+              ) {
+                setTask((previous) =>
+                  previous?.taskId === details.taskId &&
+                  previous.snapshot.revision > details.snapshot.revision
+                    ? previous
+                    : details,
+                );
+              }
+            } catch (reason) {
+              if (!stopped && locationRef.current === focused) {
+                showError(reason, focused.scope);
+              }
             }
           }
         }
@@ -433,7 +584,10 @@ function App() {
         disconnected();
       } finally {
         if (!stopped) {
-          timer = setTimeout(() => void poll(), busy ? 180 : 800);
+          timer = setTimeout(
+            () => void poll(),
+            runningScopes.current.size ? 180 : 800,
+          );
         }
       }
     }
@@ -464,7 +618,7 @@ function App() {
       source?.close();
       clearTimeout(timer);
     };
-  }, [selection, busy]);
+  }, []);
 
   async function cancelRun(id: string) {
     try {
@@ -531,13 +685,9 @@ function App() {
       | 'withdraw-delivery',
     item?: string,
   ) {
-    if (!task) {
+    if (!task || !beginOperation()) {
       return;
     }
-    setWorking(true);
-    setError('');
-    setErrorDetail('');
-    setNotice('');
     try {
       const result = await response('/tasks/' + task.taskId + '/' + kind, {
         method: 'POST',
@@ -554,28 +704,33 @@ function App() {
         ),
       });
       const { details } = await readTask(task.taskId);
-      setTask(details);
+      if (locationRef.current.scope === scope) {
+        setTask(details);
+      }
       if (
         (kind === 'approve' || kind === 'resume-delivery') &&
         !details.delivery
       ) {
         const { status } = await result.json();
-        setNotice(
-          (
-            {
-              published: '已写入本地任务分支',
-              pending: '交付等待对账',
-              conflict: '目标分支发生冲突',
-            } as Record<string, string>
-          )[status] ?? status,
-        );
+        updateConversation({
+          notice:
+            (
+              {
+                published: '已写入本地任务分支',
+                pending: '交付等待对账',
+                conflict: '目标分支发生冲突',
+              } as Record<string, string>
+            )[status] ?? status,
+        });
       }
     } catch (reason) {
       showError(reason);
     } finally {
-      setConfirmed(false);
-      setWithdrawing(false);
-      setWorking(false);
+      if (locationRef.current.scope === scope) {
+        setConfirmed(false);
+        setWithdrawing(false);
+      }
+      finishOperation();
     }
   }
 
@@ -630,18 +785,28 @@ function App() {
     return JSON.stringify(input);
   }
 
+  function appendReply(
+    prompt: string,
+    reply: string,
+    inputTokens?: InputTokens,
+  ) {
+    updateConversation((previous) => ({
+      replies: [
+        ...previous.replies,
+        { prompt, reply, ...(inputTokens ? { inputTokens } : {}) },
+      ].slice(-12),
+    }));
+  }
+
   async function revise() {
-    if (!task || !feedback.trim()) {
+    if (!task || !feedback.trim() || !beginOperation()) {
       return;
     }
     const runRequestId = crypto.randomUUID();
-    setSending({ text: feedback, id: runRequestId, at: Date.now() });
-    setElapsed(0);
-    setFeedback('');
-    setWorking(true);
-    setError('');
-    setErrorDetail('');
-    setNotice('');
+    updateConversation({
+      input: '',
+      sending: { text: feedback, id: runRequestId, at: Date.now() },
+    });
     try {
       const result = await response('/tasks/' + task.taskId + '/revise', {
         method: 'POST',
@@ -653,121 +818,107 @@ function App() {
         }),
       });
       if (result.status === 200) {
-        const { reply } = (await result.json()) as { reply: string };
-        setReplies((previous) =>
-          [...previous, { prompt: feedback, reply }].slice(-12),
-        );
+        const { reply, inputTokens } = (await result.json()) as {
+          reply: string;
+          inputTokens?: InputTokens;
+        };
+        appendReply(feedback, reply, inputTokens);
         return;
       }
-      setReplies([]);
-      const { details } = await readTask(task.taskId);
-      setTask(details);
-      setConfirmed(false);
-      setView('diff');
+      updateConversation({ replies: [] });
+      if (locationRef.current.scope === scope) {
+        const { details } = await readTask(task.taskId);
+        if (locationRef.current.scope === scope) {
+          setTask(details);
+          setConfirmed(false);
+          setView('diff');
+        }
+      }
     } catch (reason) {
-      setFeedback(feedback);
+      updateConversation({ input: feedback });
       showError(reason);
     } finally {
-      setWorking(false);
-      setSending(undefined);
+      finishOperation();
     }
   }
 
   async function showHistory() {
-    if (!task) {
+    if (!task || !beginOperation()) {
       return;
     }
-    setWorking(true);
-    setError('');
-    setErrorDetail('');
     try {
       const data = await (
         await response('/tasks/' + task.taskId + '/history')
       ).json();
-      setHistory(data.candidates);
-      setView('history');
-    } catch (reason) {
-      showError(reason);
-    } finally {
-      setWorking(false);
-    }
-  }
-
-  async function showHistoricalDiff(candidateId: string) {
-    if (!task) {
-      return;
-    }
-    setWorking(true);
-    setError('');
-    setErrorDetail('');
-    try {
-      const result = await response(
-        '/tasks/' + task.taskId + '/history/' + candidateId + '/diff',
-      );
-      setPastPatch({ candidateId, text: await result.text() });
-    } catch (reason) {
-      showError(reason);
-    } finally {
-      setWorking(false);
-    }
-  }
-
-  async function selectWorkspace() {
-    if (!desktop) {
-      return;
-    }
-    setWorking(true);
-    setError('');
-    setErrorDetail('');
-    try {
-      const workspace = await desktop.selectWorkspace();
-      if (workspace) {
-        setCanStart(true);
-        setReplies([]);
-        const status = await (await response('/tasks')).json();
-        setWorkspace(status.workspace);
-        setWorkspaceUnavailable(Boolean(status.workspaceUnavailable));
-        setNotice('');
+      if (locationRef.current.scope === scope) {
+        setHistory(data.candidates);
+        setView('history');
       }
     } catch (reason) {
       showError(reason);
     } finally {
-      setWorking(false);
+      finishOperation();
+    }
+  }
+
+  async function showHistoricalDiff(candidateId: string) {
+    if (!task || !beginOperation()) {
+      return;
+    }
+    try {
+      const result = await response(
+        '/tasks/' + task.taskId + '/history/' + candidateId + '/diff',
+      );
+      const text = await result.text();
+      if (locationRef.current.scope === scope) {
+        setPastPatch({ candidateId, text });
+      }
+    } catch (reason) {
+      showError(reason);
+    } finally {
+      finishOperation();
+    }
+  }
+
+  async function selectWorkspace() {
+    if (!desktop || selectingWorkspace) {
+      return;
+    }
+    setSelectingWorkspace(true);
+    try {
+      const picked = await desktop.selectWorkspace();
+      if (picked) {
+        setCanStart(true);
+        const status = await (await response('/tasks')).json();
+        setWorkspace(status.workspace);
+        setWorkspaceUnavailable(Boolean(status.workspaceUnavailable));
+      }
+    } catch (reason) {
+      showError(reason);
+    } finally {
+      setSelectingWorkspace(false);
     }
   }
 
   async function createTask() {
-    const runRequestId = crypto.randomUUID();
-    const submittedDraftId = projectId
-      ? selectedDraftId || crypto.randomUUID()
-      : '';
-    setSending({ text: goal, id: runRequestId, at: Date.now() });
-    setElapsed(0);
-    setGoal('');
-    setWorking(true);
-    if (submittedDraftId) {
-      setSelectedDraftId(submittedDraftId);
-      setProjectDrafts((current) =>
-        current.some((item) => item.id === submittedDraftId)
-          ? current.map((item) =>
-              item.id === submittedDraftId
-                ? { ...item, title: item.title || goal.trim() }
-                : item,
-            )
-          : [
-              {
-                id: submittedDraftId,
-                projectId,
-                title: goal.trim(),
-                input: '',
-                replies: [],
-              },
-              ...current,
-            ],
-      );
+    if (!goal.trim() || !beginOperation()) {
+      return;
     }
-    setError('');
-    setErrorDetail('');
+    const runRequestId = crypto.randomUUID();
+    const submittedDraftId = selectedDraftId;
+    updateConversation({
+      input: '',
+      sending: { text: goal, id: runRequestId, at: Date.now() },
+    });
+    setProjectDrafts((current) =>
+      current.some((item) => item.id === submittedDraftId)
+        ? current.map((item) =>
+            item.id === submittedDraftId
+              ? { ...item, title: item.title || goal.trim() }
+              : item,
+          )
+        : [{ id: submittedDraftId, projectId, title: goal.trim() }, ...current],
+    );
     try {
       const result = await response('/tasks', {
         method: 'POST',
@@ -779,33 +930,35 @@ function App() {
         }),
       });
       if (result.status === 200) {
-        const { reply } = (await result.json()) as { reply: string };
-        setReplies((previous) =>
-          [...previous, { prompt: goal, reply }].slice(-12),
-        );
+        const { reply, inputTokens } = (await result.json()) as {
+          reply: string;
+          inputTokens?: InputTokens;
+        };
+        appendReply(goal, reply, inputTokens);
         return;
       }
-      setReplies([]);
       const { taskId } = await result.json();
       setTasks((current) => [
         { taskId, goal, ...(projectId ? { projectId } : {}) },
         ...current.filter((item) => item.taskId !== taskId),
       ]);
-      setSelection(taskId);
-      if (submittedDraftId) {
-        setProjectDrafts((current) =>
-          current.filter((item) => item.id !== submittedDraftId),
-        );
-        setSelectedDraftId('');
+      setProjectDrafts((current) =>
+        current.filter((item) => item.id !== submittedDraftId),
+      );
+      if (locationRef.current.scope === scope) {
+        setLocation(taskId, projectId, submittedDraftId);
+        setView('diff');
       }
-      setView('diff');
+      setConversations((current) => {
+        const remaining = { ...current };
+        delete remaining[scope];
+        return remaining;
+      });
     } catch (reason) {
-      setGoal(goal);
+      updateConversation({ input: goal });
       showError(reason);
     } finally {
-      setNotice('');
-      setWorking(false);
-      setSending(undefined);
+      finishOperation();
     }
   }
 
@@ -833,32 +986,32 @@ function App() {
     targetProject = tasks.find((item) => item.taskId === id)?.projectId ?? '',
     nextDraft?: ProjectTaskDraft,
   ) {
-    if (selectedDraftId) {
+    const nextDraftId = nextDraft?.id ?? crypto.randomUUID();
+    const nextScope = id ? taskScope(id) : draftScope(nextDraftId);
+    if (!selection && input.trim()) {
       setProjectDrafts((current) =>
-        current.map((item) =>
-          item.id === selectedDraftId
-            ? { ...item, input: goal, replies }
-            : item,
-        ),
+        current.some((draft) => draft.id === selectedDraftId)
+          ? current
+          : [
+              { id: selectedDraftId, projectId, title: input.trim() },
+              ...current,
+            ],
       );
     }
-    if (nextDraft || selectedDraftId || targetProject !== projectId) {
-      setGoal(nextDraft?.input ?? '');
-    }
-    setProjectId(targetProject);
-    setSelectedDraftId(nextDraft?.id ?? '');
-    setReplies(nextDraft?.replies ?? []);
+    jumpToLatest();
     if (id !== selection) {
       setTask(undefined);
     }
-    setSelection(id);
+    setLocation(id, targetProject, nextDraftId);
     setNavOpen(false);
     setActivityOpen(false);
     setView('diff');
-    setError('');
-    setErrorDetail('');
-    if (!id) {
-      requestAnimationFrame(() => inputRef.current?.focus());
+    if (!id && !runningScopes.current.has(nextScope)) {
+      requestAnimationFrame(() => {
+        if (locationRef.current.scope === nextScope) {
+          inputRef.current?.focus();
+        }
+      });
     }
   }
 
@@ -867,8 +1020,6 @@ function App() {
       id: crypto.randomUUID(),
       projectId: id,
       title: '',
-      input: '',
-      replies: [],
     };
     setProjectDrafts((current) => [draft, ...current]);
     chooseTask('', id, draft);
@@ -893,27 +1044,43 @@ function App() {
       <button
         key={item.taskId}
         aria-current={selection === item.taskId ? 'page' : undefined}
-        disabled={busy}
         onClick={() => chooseTask(item.taskId)}
         title={item.goal ?? item.taskId}
       >
-        {item.goal ?? '任务 ' + item.taskId.slice(-8)}
+        <span>{item.goal ?? '任务 ' + item.taskId.slice(-8)}</span>
+        {conversations[taskScope(item.taskId)]?.busy && <small>处理中</small>}
       </button>
     );
   }
 
   useEffect(() => {
     if (sending) {
-      document
-        .getElementById('pending-turn')
-        ?.scrollIntoView({ block: 'nearest' });
-      const timer = setInterval(
-        () => setElapsed(Math.floor((Date.now() - sending.at) / 1000)),
-        1000,
-      );
+      const tick = () =>
+        setElapsed(Math.floor((Date.now() - sending.at) / 1000));
+      tick();
+      const timer = setInterval(tick, 1000);
       return () => clearInterval(timer);
     }
   }, [sending]);
+  useEffect(() => {
+    const conversation = conversationRef.current;
+    const thread = threadRef.current;
+    if (!conversation || !thread) {
+      return;
+    }
+    // Streaming text, Markdown reflow, and composer resizing all change thread height.
+    const followResize = () => {
+      if (following.current) {
+        conversation.scrollTop = conversation.scrollHeight;
+      }
+    };
+    const observer = new ResizeObserver(followResize);
+    observer.observe(conversation);
+    observer.observe(thread);
+    followResize();
+    return () => observer.disconnect();
+  }, [home]);
+
   const composer = (
     <form
       className="composer"
@@ -1026,18 +1193,14 @@ function App() {
           </span>{' '}
           Code Agent
         </div>
-        <button
-          className="new-chat"
-          disabled={working}
-          onClick={() => chooseTask('')}
-        >
+        <button className="new-chat" onClick={() => chooseTask('')}>
           ＋ 新任务
         </button>
         <div className="project-heading">
           <span className="group-label">项目</span>
           <button
             type="button"
-            disabled={working}
+            disabled={!connected}
             onClick={() => setProjectDialog(true)}
           >
             ＋ 新建项目
@@ -1061,7 +1224,6 @@ function App() {
                 <div className="sidebar-project-row" data-active={active}>
                   <button
                     type="button"
-                    disabled={busy}
                     aria-expanded={active}
                     title={item.workspace.path}
                     onClick={() => {
@@ -1078,7 +1240,6 @@ function App() {
                   </button>
                   <button
                     type="button"
-                    disabled={working}
                     aria-label={'在' + item.name + '中新建任务'}
                     title="新建任务"
                     onClick={() => startProjectTask(item.id)}
@@ -1093,7 +1254,7 @@ function App() {
                         !selection && draft.id === selectedDraftId;
                       const title =
                         draft.title ||
-                        (focused ? goal.trim() : draft.input.trim()) ||
+                        conversations[draftScope(draft.id)]?.input.trim() ||
                         '新任务';
                       return (
                         <button
@@ -1101,7 +1262,6 @@ function App() {
                           type="button"
                           className="sidebar-pending-task"
                           aria-current={focused ? 'page' : undefined}
-                          disabled={busy}
                           onClick={() => {
                             if (focused) {
                               inputRef.current?.focus();
@@ -1112,7 +1272,9 @@ function App() {
                           title={title}
                         >
                           <span>{title}</span>
-                          {sending && focused && <small>处理中</small>}
+                          {conversations[draftScope(draft.id)]?.busy && (
+                            <small>处理中</small>
+                          )}
                         </button>
                       );
                     })}
@@ -1124,12 +1286,39 @@ function App() {
             );
           })}
           <div className="group-label">未归类任务</div>
+          {projectDrafts
+            .filter((item) => !item.projectId)
+            .map((draft) => (
+              <button
+                key={draft.id}
+                type="button"
+                className="sidebar-pending-task"
+                aria-current={
+                  !selection && draft.id === selectedDraftId
+                    ? 'page'
+                    : undefined
+                }
+                onClick={() => chooseTask('', '', draft)}
+              >
+                <span>
+                  {draft.title ||
+                    conversations[draftScope(draft.id)]?.input.trim() ||
+                    '新任务'}
+                </span>
+                {conversations[draftScope(draft.id)]?.busy && (
+                  <small>处理中</small>
+                )}
+              </button>
+            ))}
           {tasks.filter((item) => !item.projectId).map(renderTask)}
         </div>
         <div className="workspace-tools">
           <span>{desktop ? '桌面客户端' : 'PC Web'} · 本机 Host</span>
           {desktop && (
-            <button disabled={working} onClick={() => void selectWorkspace()}>
+            <button
+              disabled={!connected || selectingWorkspace}
+              onClick={() => void selectWorkspace()}
+            >
               {canStart ? '更换工作目录' : '选择工作目录'}
             </button>
           )}
@@ -1172,10 +1361,25 @@ function App() {
             文件与变更
           </button>
         </header>
-        <main className={'conversation' + (home ? ' is-empty' : '')}>
+        <main
+          ref={conversationRef}
+          onScroll={onConversationScroll}
+          className={'conversation' + (home ? ' is-empty' : '')}
+        >
           {activityOpen && (
             <section className="card activity-panel">
               <h2>Host 运行活动</h2>
+              {activity?.active.map((run) => (
+                <div className="run-strip" key={run.id}>
+                  <strong>{run.label}</strong>
+                  <button
+                    disabled={!connected || run.stopping}
+                    onClick={() => void cancelRun(run.id)}
+                  >
+                    {run.stopping ? '正在停止' : '停止运行'}
+                  </button>
+                </div>
+              ))}
               <ol className="checks">
                 {activity?.events.length ? (
                   [...activity.events].reverse().map((ev) => (
@@ -1195,10 +1399,10 @@ function App() {
               Host 已重启，请核对最近的运行结果。
             </p>
           )}
-          {activity?.active.map((run) => (
+          {(activeSend ? [activeSend] : []).map((run) => (
             <div className="run-strip" key={run.id}>
               <strong>{run.label}</strong>
-              <span>{activity.events.at(-1)?.label}</span>
+              <span>{sendProgress}</span>
               <button
                 disabled={!connected || run.stopping}
                 onClick={() => void cancelRun(run.id)}
@@ -1222,6 +1426,7 @@ function App() {
               )}
             </div>
           )}
+          {error && <ModelInputUsage counts={failedInputTokens} />}
           {notice && (
             <p className="message" role="status">
               {notice}
@@ -1255,7 +1460,7 @@ function App() {
               )}
               {desktop && !canStart && !project && (
                 <button
-                  disabled={working}
+                  disabled={!connected || selectingWorkspace}
                   onClick={() => void selectWorkspace()}
                 >
                   选择工作目录
@@ -1287,7 +1492,11 @@ function App() {
               )}
             </section>
           ) : (
-            <section className="thread" aria-label="当前任务对话">
+            <section
+              ref={threadRef}
+              className="thread"
+              aria-label="当前任务对话"
+            >
               {task?.goal && <p className="user-turn">{task.goal}</p>}
               {task && (
                 <div className="agent-turn">
@@ -1297,6 +1506,7 @@ function App() {
                       ? '已生成初始候选。'
                       : '已生成可审阅的代码变更。'}
                   </p>
+                  <ModelInputUsage counts={task.inputTokens} />
                 </div>
               )}
               {task?.feedback?.map((turn) => (
@@ -1305,10 +1515,11 @@ function App() {
                   <div className="agent-turn">
                     <strong>Code Agent</strong>
                     <p>已根据这条要求生成修订候选。</p>
+                    <ModelInputUsage counts={turn.inputTokens} />
                   </div>
                 </React.Fragment>
               ))}
-              {replies.map(({ prompt, reply }, index) => (
+              {replies.map(({ prompt, reply, inputTokens }, index) => (
                 <React.Fragment key={index}>
                   <p className="user-turn">{prompt}</p>
                   <div className="agent-turn">
@@ -1317,6 +1528,7 @@ function App() {
                       className="agent-reply-text"
                       text={reply}
                     />
+                    <ModelInputUsage counts={inputTokens} />
                   </div>
                 </React.Fragment>
               ))}
@@ -1342,6 +1554,7 @@ function App() {
                         text={activeSend.reply}
                       />
                     )}
+                    <ModelInputUsage counts={activeSend?.inputTokens} />
                   </div>
                 </>
               )}
@@ -1371,6 +1584,17 @@ function App() {
             </section>
           )}
         </main>
+        {!home && showJump && (
+          <button
+            type="button"
+            className="jump-to-latest"
+            aria-label="回到对话底部"
+            title="回到对话底部"
+            onClick={jumpToLatest}
+          >
+            ↓
+          </button>
+        )}
       </div>
       {reviewOpen && panelRoot && (
         <FileReviewPanel
@@ -1759,6 +1983,7 @@ function App() {
 }
 
 const container = document.getElementById('root');
+
 if (container) {
   createRoot(container).render(<App />);
 }

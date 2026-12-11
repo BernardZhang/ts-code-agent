@@ -5,6 +5,7 @@
   "scripts": {
     "package:macos": "node scripts/package-macos.mjs",
     "desktop": "electron dist/desktop.js",
+    "desktop:dev": "node scripts/desktop-dev.mjs",
     "build:web": "vite build web --outDir ../dist/web --emptyOutDir",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json"
   },
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
     "electron": "45.5.0",
     "esbuild": "0.25.12",
     "vite": "7.3.7"

@@ -29,7 +29,17 @@ function readProject(row: unknown) {
   const { id, name, path, mode, identity } = projectSchema.parse(row);
   return { id, name, workspace: { path, mode, identity } };
 }
-const feedbackSchema = z.strictObject({ candidateId: id, text: taskInput });
+const inputTokensSchema = z.array(z.number().int().nonnegative().nullable());
+const feedbackSchema = z.strictObject({
+  candidateId: id,
+  text: taskInput,
+  inputTokens: z.string().nullable(),
+});
+function readInputTokens(value: unknown) {
+  return typeof value === 'string'
+    ? { inputTokens: inputTokensSchema.parse(JSON.parse(value)) }
+    : {};
+}
 const snapshotSchema = z.strictObject({
   revision,
   candidateId: id,
@@ -113,6 +123,7 @@ export class TaskStateStore {
     task: RegisteredTask,
     goal?: string,
     projectId?: string,
+    inputTokens?: (number | null)[],
   ): void {
     const row = rowSchema.parse({
       root: task.root,
@@ -127,7 +138,7 @@ export class TaskStateStore {
     if (!/^[a-z0-9][a-z0-9-]{0,79}$/u.test(taskId) || row.revision !== 0) {
       throw new TypeError('Invalid new task identity or revision.');
     }
-    this.withTaskInput(taskId, task.snapshot, goal, () => {
+    this.withTaskInput(taskId, task.snapshot, goal, inputTokens, () => {
       this.db
         .prepare(
           `
@@ -216,15 +227,24 @@ export class TaskStateStore {
 
   conversation(taskId: string) {
     const goal = this.db
-      .prepare('SELECT text FROM task_inputs WHERE taskId = ? AND revision = 0')
+      .prepare(
+        'SELECT text, inputTokens FROM task_inputs WHERE taskId = ? AND revision = 0',
+      )
       .get(taskId);
     const feedback = this.db
       .prepare(
-        'SELECT candidateId, text FROM task_inputs WHERE taskId = ? AND revision > 0 ORDER BY revision',
+        'SELECT candidateId, text, inputTokens FROM task_inputs WHERE taskId = ? AND revision > 0 ORDER BY revision',
       )
       .all(taskId)
-      .map((row) => feedbackSchema.parse(row));
-    return { goal: goal ? taskInput.parse(goal.text) : null, feedback };
+      .map((row) => {
+        const { inputTokens, ...feedback } = feedbackSchema.parse(row);
+        return { ...feedback, ...readInputTokens(inputTokens) };
+      });
+    return {
+      goal: goal ? taskInput.parse(goal.text) : null,
+      ...readInputTokens(goal?.inputTokens),
+      feedback,
+    };
   }
 
   read(taskId: string): RegisteredTask {
@@ -284,12 +304,13 @@ export class TaskStateStore {
     expectedRevision: number,
     snapshot: DeliverySnapshot,
     feedback?: string,
+    inputTokens?: (number | null)[],
   ): void {
     const data = serialize(snapshot);
     if (snapshot.revision !== expectedRevision + 1) {
       throw new TypeError('Next task revision must advance by one.');
     }
-    this.withTaskInput(taskId, snapshot, feedback, () => {
+    this.withTaskInput(taskId, snapshot, feedback, inputTokens, () => {
       const result = this.db
         .prepare(
           `
@@ -326,6 +347,7 @@ export class TaskStateStore {
     taskId: string,
     snapshot: DeliverySnapshot,
     input: string | undefined,
+    inputTokens: (number | null)[] | undefined,
     write: () => void,
   ): void {
     if (input === undefined) {
@@ -338,9 +360,17 @@ export class TaskStateStore {
       write();
       this.db
         .prepare(
-          'INSERT INTO task_inputs (taskId, revision, candidateId, text) VALUES (?, ?, ?, ?)',
+          'INSERT INTO task_inputs (taskId, revision, candidateId, text, inputTokens) VALUES (?, ?, ?, ?, ?)',
         )
-        .run(taskId, snapshot.revision, snapshot.candidateId, text);
+        .run(
+          taskId,
+          snapshot.revision,
+          snapshot.candidateId,
+          text,
+          inputTokens?.length
+            ? JSON.stringify(inputTokensSchema.parse(inputTokens))
+            : null,
+        );
       this.db.exec('COMMIT');
     } catch (error) {
       this.db.exec('ROLLBACK');

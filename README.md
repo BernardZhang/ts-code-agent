@@ -47,6 +47,7 @@ pnpm start chat "你好"
 
 - PC Web 使用 `AGENT_UI_WORKSPACE=/path/to/project pnpm agent-ui:web`，再打开终端给出的本机入口。
 - macOS 使用 `pnpm agent-ui:desktop`，点击「选择工作目录」。可用 `pnpm agent-ui:package:macos` 生成 Apple Silicon 本机测试包。
+- 桌面前端开发使用 `pnpm agent-ui:desktop:dev`：Vite 提供 React Fast Refresh、源码调试和自动打开的 DevTools。修改 Electron 主进程或 Host 后需重新启动该命令。
 
 左侧可新建项目并指定本地工作目录。macOS 使用系统文件夹选择器，Web 从 Host 已授权的目录和子目录中选择。使用项目旁的「＋」立即在该项目下显示新任务，发送后显示任务标题，生成候选后保存为正式任务记录。项目和已生成的任务都会保留在本机。
 

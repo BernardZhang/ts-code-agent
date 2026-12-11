@@ -7,6 +7,7 @@ import { expect, it } from 'vitest';
 import { createTaskHost } from './task-host.js';
 import type { RunTask } from './run-task.js';
 import { TaskStateStore } from './task-state.js';
+import { VERIFY_CHECK } from './verify-task.js';
 
 it('retains successful task inputs across restart and keeps old records readable', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'agent-task-conversation-'));
@@ -35,7 +36,11 @@ it('retains successful task inputs across restart and keeps old records readable
     _reserve,
     _context,
     selectedModel,
+    _reply,
+    onInputTokens,
   ) => {
+    onInputTokens?.(previous ? 23 : 9);
+    onInputTokens?.(0);
     if (goal === 'Original goal' || goal === 'Accepted adjustment') {
       expect(selectedModel).toBe(
         goal === 'Original goal' ? 'first:latest' : 'second:latest',
@@ -114,6 +119,7 @@ it('retains successful task inputs across restart and keeps old records readable
       expect(clarification.status).toBe(200);
       expect(JSON.parse(clarification.body)).toEqual({
         reply: 'Which limit should change?',
+        inputTokens: [23, 0],
       });
       expect((await revise('Accepted adjustment')).status).toBe(201);
       expect((await revise('Stale attempt')).status).toBe(409);
@@ -141,8 +147,13 @@ it('retains successful task inputs across restart and keeps old records readable
       });
       expect(await get('/api/tasks/new-task')).toMatchObject({
         goal: 'Original goal',
+        inputTokens: [9, 0],
         feedback: [
-          { text: 'Accepted adjustment', candidateId: 'second-candidate' },
+          {
+            text: 'Accepted adjustment',
+            candidateId: 'second-candidate',
+            inputTokens: [23, 0],
+          },
         ],
         snapshot: { candidateId: 'second-candidate' },
       });
@@ -228,6 +239,107 @@ it('reports model failures in the response and terminal activity without exposin
     expect(last?.label).toContain('Ollama');
     expect(last?.label).not.toContain('private fixture');
   } finally {
+    await host.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('runs independent creates and checks concurrently while reserving each task for its active operation', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'agent-parallel-tasks-'));
+  const createStarted = [
+    Promise.withResolvers<void>(),
+    Promise.withResolvers<void>(),
+  ];
+  const releaseCreates = Promise.withResolvers<void>();
+  const checkStarted = [
+    Promise.withResolvers<void>(),
+    Promise.withResolvers<void>(),
+  ];
+  const releaseChecks = Promise.withResolvers<void>();
+  const run: RunTask = async (goal) => {
+    const index = goal === 'First task' ? 0 : 1;
+    createStarted[index]?.resolve();
+    await releaseCreates.promise;
+    return {
+      taskId: `task-${index}`,
+      task: {
+        root: dir,
+        parent: 'a'.repeat(40),
+        expected: null,
+        snapshot: {
+          revision: 0,
+          candidateId: `candidate-${index}`,
+          tree: (index === 0 ? 'b' : 'c').repeat(40),
+          reviewItemIds: [],
+          reviewedItemIds: [],
+          policyId: 'fixture-policy',
+          requiredCheckIds: [VERIFY_CHECK],
+          verification: null,
+          unresolvedConflict: false,
+        },
+      },
+    };
+  };
+  const host = await createTaskHost(join(dir, 'host.db'), run, {
+    policyId: 'fixture-policy',
+    async check(_root, tree) {
+      checkStarted[tree.startsWith('b') ? 0 : 1]?.resolve();
+      await releaseChecks.promise;
+      return { exitCode: 0, elapsedMs: 1, output: '' };
+    },
+  });
+  try {
+    const post = (route: string, value: object) =>
+      host.request('POST', route, 'application/json', JSON.stringify(value));
+    const first = post('/api/tasks', { goal: 'First task' });
+    await createStarted[0]?.promise;
+    const second = post('/api/tasks', { goal: 'Second task' });
+    expect(
+      await Promise.race([
+        createStarted[1]?.promise.then(() => 'started'),
+        second.then(({ status }) => status),
+      ]),
+    ).toBe('started');
+    expect(host.activity.snapshot().active).toHaveLength(2);
+    releaseCreates.resolve();
+    expect(
+      (await Promise.all([first, second])).map(({ status }) => status),
+    ).toEqual([201, 201]);
+
+    const firstCheck = post('/api/tasks/task-0/verify', { revision: 0 });
+    await checkStarted[0]?.promise;
+    const secondCheck = post('/api/tasks/task-1/verify', { revision: 0 });
+    expect(
+      await Promise.race([
+        checkStarted[1]?.promise.then(() => 'started'),
+        secondCheck.then(({ status }) => status),
+      ]),
+    ).toBe('started');
+    expect(
+      (
+        await post('/api/tasks/task-0/revise', {
+          revision: 1,
+          feedback: 'Change',
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await post('/api/tasks/task-0/approve', {
+          revision: 1,
+          requestId: 'approve-1',
+        })
+      ).status,
+    ).toBe(409);
+    releaseChecks.resolve();
+    expect(
+      (await Promise.all([firstCheck, secondCheck])).map(
+        ({ status }) => status,
+      ),
+    ).toEqual([200, 200]);
+  } finally {
+    releaseCreates.resolve();
+    releaseChecks.resolve();
     await host.close();
     await rm(dir, { recursive: true, force: true });
   }

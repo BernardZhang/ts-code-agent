@@ -45,35 +45,13 @@ let runner =
     : configuredTaskRunner(state, process.env, workspace);
 const host = await createTaskHost(
   dbPath,
-  (
-    goal,
-    signal,
-    previous,
-    progress,
-    reserve,
-    context,
-    selectedModel,
-    onReply,
-  ) => {
-    if (!runner) {
-      throw new Error('No workspace selected.');
-    }
-    return runner(
-      goal,
-      signal,
-      previous,
-      progress,
-      reserve,
-      context,
-      selectedModel,
-      onReply,
-    );
-  },
+  undefined,
   configuredCandidateVerifier(),
   () => Boolean(runner),
   () => workspace,
   configuredModelCatalog(),
   () => projectWorkspace,
+  () => runner,
 );
 let closing = false;
 parent.on('message', ({ data }: { data: unknown }) => {

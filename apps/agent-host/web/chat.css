@@ -826,3 +826,39 @@ body {
     animation: none;
   }
 }
+
+.workspace {
+  position: relative;
+}
+
+.conversation {
+  overflow-anchor: none;
+}
+
+.studio .jump-to-latest {
+  position: absolute;
+  z-index: 2;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--studio-line);
+  border-radius: 50%;
+  color: var(--studio-violet);
+  background: var(--studio-paper);
+  box-shadow: 0 3px 12px #29223824;
+  font-size: 20px;
+}
+
+.studio .jump-to-latest:hover {
+  background: var(--studio-wash);
+}
+
+.model-input-usage {
+  display: block;
+  color: var(--studio-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

@@ -159,6 +159,14 @@ ${deliverySchema}
       ) {
         db.exec('ALTER TABLE tasks ADD COLUMN directory TEXT');
       }
+      if (
+        !db
+          .prepare('PRAGMA table_info(task_inputs)')
+          .all()
+          .some(({ name }) => name === 'inputTokens')
+      ) {
+        db.exec('ALTER TABLE task_inputs ADD COLUMN inputTokens TEXT');
+      }
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');

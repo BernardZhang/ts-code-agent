@@ -21,7 +21,7 @@
 
 ### 当前双端接入
 
-`pnpm agent-ui:web` 启动本机 Web，`pnpm agent-ui:desktop` 启动 macOS 开发窗口。两端已复用同一个 React 构建，可显示已登记任务的真实 Diff 和持久审阅。桌面 renderer 使用应用自定义协议并通过受限 IPC 请求数据。桌面 main 通过 Electron utility process 的父子消息通道调用独立 Host，桌面 Host 不监听 HTTP 端口。Web 的本机鉴权与 HTTP 适配器调用同一个任务服务。Web 和桌面默认使用各自的状态目录，可通过 `AGENT_UI_STATE_DIR` 指定路径。设置 `AGENT_UI_WORKSPACE` 为已授权 Git 仓库根目录后，两端可从任务表单发起候选生成。启动时可通过 `AGENT_MODEL`、`AGENT_BASE_URL` 和 `AGENT_CONTEXT_LENGTH` 配置 Ollama。Agent 只读取提交对象并通过结构化工具提出修改，Host 在私有 Git index 中封存候选。新候选按 Git 差异块记录审阅，并固定展示用补丁摘要。没有文本块的文件变更仍需单独审阅。旧任务保留已存的文件级记录。Chrome 已验证同一文件两块差异的独立审阅、键盘焦点定位及部分审阅时的交付限制。2026-12-01 用真实 Ollama 0.40.16、`qwen3:8b`、8192 上下文且关闭思考验证 Host 端候选生成，单次约 9.5 秒，确认候选将示例值由 10 改成 20，同时保留工作区未提交的 99。配置 `AGENT_UI_VERIFY_IMAGE` 为本机已有的固定镜像摘要，`AGENT_UI_VERIFY_ARGV` 为受信启动环境提供的 JSON 参数数组。可选的 `AGENT_UI_DOCKER_SOCKET` 指定本地 Unix 套接字。在两端的验证证据页运行以后，Host 将退出码、耗时和有界输出写入该候选的验证批次。2026-12-01 已用临时 Git 仓库、真实模型与 Docker 分别在 Chrome 和 macOS arm64 Electron 跑通生成、审阅、验证与本地分支写入。核对写入提交包含 20，原工作区的未提交值 99 保持原样。Web 刷新后仍能读取验证结果。运行 `pnpm agent-ui:package:macos` 可生成本机临时签名的 arm64 `.app`，命令打印产物路径。2026-12-02 已从该应用包的可执行文件、以临时目录作为当前目录复验真实模型、逐块审阅、容器验证、本地 Git 写入和退出清理，应用包通过 `codesign --verify --deep --strict`。桌面提供系统目录选择器，可保存当前 Git 根目录并在重新启动后恢复。已在未设置工作区环境变量的应用包内，从预先保存的工作区复跑真实任务到本地交付。2026-12-02 已用最新版 arm64 应用包实际操作系统目录选择器，确认选中 Git 根目录后显示新任务表单并持久保存规范路径，随后选择子目录会被拒绝并保留原仓库。验证策略仍从受信启动配置读取。2026-12-02 已在独立 Host 进程版应用包内使用真实模型和 Docker，复验候选、逐块审阅、本地写入及退出清理。对外分发需独立签名和公证。
+`pnpm agent-ui:web` 启动本机 Web，`pnpm agent-ui:desktop` 启动 macOS 桌面构建；桌面 renderer 使用应用自定义协议并通过受限 IPC 请求数据。桌面前端开发使用 `pnpm agent-ui:desktop:dev`，Electron 加载 loopback Vite server，支持 React Fast Refresh、源码调试和自动打开 DevTools。此热更新仅覆盖 renderer，主进程或 Host 改动需重启。两端复用同一个 React 应用，可显示已登记任务的真实 Diff 和持久审阅。桌面 main 通过 Electron utility process 的父子消息通道调用独立 Host，桌面 Host 不监听 HTTP 端口。Web 的本机鉴权与 HTTP 适配器调用同一个任务服务。Web 和桌面默认使用各自的状态目录，可通过 `AGENT_UI_STATE_DIR` 指定路径。设置 `AGENT_UI_WORKSPACE` 为已授权 Git 仓库根目录后，两端可从任务表单发起候选生成。启动时可通过 `AGENT_MODEL`、`AGENT_BASE_URL` 和 `AGENT_CONTEXT_LENGTH` 配置 Ollama。Agent 只读取提交对象并通过结构化工具提出修改，Host 在私有 Git index 中封存候选。新候选按 Git 差异块记录审阅，并固定展示用补丁摘要。没有文本块的文件变更仍需单独审阅。旧任务保留已存的文件级记录。Chrome 已验证同一文件两块差异的独立审阅、键盘焦点定位及部分审阅时的交付限制。2026-12-01 用真实 Ollama 0.40.16、`qwen3:8b`、8192 上下文且关闭思考验证 Host 端候选生成，单次约 9.5 秒，确认候选将示例值由 10 改成 20，同时保留工作区未提交的 99。配置 `AGENT_UI_VERIFY_IMAGE` 为本机已有的固定镜像摘要，`AGENT_UI_VERIFY_ARGV` 为受信启动环境提供的 JSON 参数数组。可选的 `AGENT_UI_DOCKER_SOCKET` 指定本地 Unix 套接字。在两端的验证证据页运行以后，Host 将退出码、耗时和有界输出写入该候选的验证批次。2026-12-01 已用临时 Git 仓库、真实模型与 Docker 分别在 Chrome 和 macOS arm64 Electron 跑通生成、审阅、验证与本地分支写入。核对写入提交包含 20，原工作区的未提交值 99 保持原样。Web 刷新后仍能读取验证结果。运行 `pnpm agent-ui:package:macos` 可生成本机临时签名的 arm64 `.app`，命令打印产物路径。2026-12-02 已从该应用包的可执行文件、以临时目录作为当前目录复验真实模型、逐块审阅、容器验证、本地 Git 写入和退出清理，应用包通过 `codesign --verify --deep --strict`。桌面提供系统目录选择器，可保存当前 Git 根目录并在重新启动后恢复。已在未设置工作区环境变量的应用包内，从预先保存的工作区复跑真实任务到本地交付。2026-12-02 已用最新版 arm64 应用包实际操作系统目录选择器，确认选中 Git 根目录后显示新任务表单并持久保存规范路径，随后选择子目录会被拒绝并保留原仓库。验证策略仍从受信启动配置读取。2026-12-02 已在独立 Host 进程版应用包内使用真实模型和 Docker，复验候选、逐块审阅、本地写入及退出清理。对外分发需独立签名和公证。
 
 2026-12-02 的补充验收覆盖失败后返工。新候选以当前候选树作为模型读取和修改的起点，展示的 Diff 仍以原任务基线为准。替换候选和归档旧快照在同一 SQLite 写入内完成，旧 Diff 与验证输出可只读查看。Chrome 和打包后的 macOS arm64 应用分别用真实 Ollama 和 Docker 验证 V1 值为 30 时检查失败，V2 修订至 20 后重新审阅和验证才可交付。原工作区未提交的 99 仍保留。
 
@@ -125,3 +125,9 @@ flowchart LR
 ## 2026-12-04 实际对话入口
 
 Web 与桌面共同使用 React 对话入口。首次发送调用 Host 创建候选，后续消息基于选定候选请求修订。任务目标与成功修订的要求随候选事务写入 SQLite。切换任务或刷新时重新从 Host 加载。执行中显示 Host 活动并支持停止，失败的要求留在输入框中供修正。差异、验证、历史和本地交付在对话中的候选区域展开。运行活动是 Host 级记录。
+
+## 多任务运行验收
+
+2026-12-11 已在实际 Electron 开发客户端与本机 Ollama 验证并行提交。D 运行期间新建并发送 E，侧栏两项同时显示处理中，SQLite activity_active 同时登记两个不同的运行 ID。Host 使用 taskId 隔离修订、验证和交付的互斥范围。前端各草稿和任务独立保存输入、流式回复及错误，后台完成不切换当前页面。
+
+Vite 热更新作用于 renderer。修改 Host 或 Electron 主进程代码后，需要重新构建并重启桌面开发实例才能生效。验收前应核对运行实例，避免新界面连接旧 Host。

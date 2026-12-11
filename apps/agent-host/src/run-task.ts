@@ -33,6 +33,7 @@ export type RunTask = (
   context?: TaskReplyContext,
   selectedModel?: string,
   onReply?: (delta: string | null) => void,
+  onInputTokens?: (count: number | null) => void,
 ) => Promise<{ taskId: string; task: RegisteredTask }>;
 
 const settings = z.object({
@@ -68,6 +69,7 @@ export function configuredTaskRunner(
     context,
     selectedModel,
     onReply,
+    onInputTokens,
   ) => {
     progress?.('正在读取工作区');
     const workspace = selected ?? (await resolveWorkspace(config.workspace));
@@ -135,6 +137,9 @@ export function configuredTaskRunner(
             case EAgentEventType.MODEL_STARTED:
               onReply?.(null);
               progress?.('模型正在生成回复 · 第 ' + event.step + ' 步');
+              break;
+            case EAgentEventType.MODEL_FINISHED:
+              onInputTokens?.(event.usage.inputTokens ?? null);
               break;
             case EAgentEventType.TEXT_DELTA:
               onReply?.(event.text);

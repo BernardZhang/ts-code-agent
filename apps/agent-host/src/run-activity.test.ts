@@ -70,11 +70,15 @@ it('publishes public answer deltas without writing them into activity history', 
     const snapshots: string[] = [];
     activity.subscribe((snapshot) => snapshots.push(JSON.stringify(snapshot)));
     const id = activity.begin('生成候选', new AbortController(), 'request-1');
+    activity.recordInputTokens(id, 23);
+    activity.recordInputTokens(id, null);
+    activity.recordInputTokens(id, 0);
     activity.reply(id, 'first');
     activity.reply(id, ' second');
     expect(activity.snapshot().active[0]).toMatchObject({
       requestId: 'request-1',
       reply: 'first second',
+      inputTokens: [23, null, 0],
     });
     expect(snapshots.some((snapshot) => snapshot.includes('first'))).toBe(true);
     activity.finish(id, true);
