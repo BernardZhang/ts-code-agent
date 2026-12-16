@@ -20,6 +20,7 @@ import { MarkdownContent } from './markdown-content.js';
 import './projects.css';
 import { ProjectDialog } from './project-dialog.js';
 import { FileReviewPanel } from './file-review-panel.js';
+import { ConversationMap } from './conversation-map.js';
 
 type InputTokens = readonly (number | null)[];
 type ReplyTurn = TaskReplyContext & { inputTokens?: InputTokens };
@@ -1584,6 +1585,16 @@ function App() {
             </section>
           )}
         </main>
+        <ConversationMap
+          conversation={conversationRef}
+          thread={threadRef}
+          scope={scope}
+          visible={!home}
+          onNavigate={() => {
+            following.current = false;
+            setShowJump(true);
+          }}
+        />
         {!home && showJump && (
           <button
             type="button"

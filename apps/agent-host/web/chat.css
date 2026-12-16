@@ -835,6 +835,114 @@ body {
   overflow-anchor: none;
 }
 
+.conversation-map {
+  position: absolute;
+  z-index: 3;
+  top: 58px;
+  bottom: 0;
+  left: 0;
+  width: 68px;
+  background: linear-gradient(90deg, var(--studio-bg) 83%, transparent);
+}
+.conversation-map-track {
+  position: absolute;
+  inset: 16px 13px 22px 16px;
+  cursor: pointer;
+}
+.conversation-map-mark {
+  position: absolute;
+  left: 0;
+  height: 10px;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: none;
+}
+.conversation-map-mark::after {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 3px;
+  border-radius: 1px;
+  background: #c9c9c6;
+  transition:
+    background 130ms ease,
+    height 130ms ease;
+}
+.conversation-map-mark.user::after {
+  background: #aaa9a6;
+}
+.conversation-map-mark.is-hovered::after,
+.conversation-map-mark:focus-visible::after,
+.conversation-map-mark[aria-current='location']::after {
+  height: 4px;
+  background: #282826;
+}
+.conversation-map-mark:focus-visible {
+  outline: 2px solid #706c78;
+  outline-offset: 2px;
+}
+.conversation-map-preview {
+  position: absolute;
+  left: 59px;
+  z-index: 4;
+  width: min(440px, calc(100vw - 112px));
+  max-height: 210px;
+  overflow: hidden;
+  display: grid;
+  gap: 9px;
+  padding: 16px 18px;
+  border: 1px solid #dbdad6;
+  border-radius: 18px;
+  background: #f9f9f7;
+  box-shadow: 0 13px 32px #28282620;
+  color: #302f2d;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.conversation-map-preview strong {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.conversation-map-preview span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+  color: #898985;
+}
+.conversation:not(.is-empty) .thread {
+  width: min(calc(100% - 136px), 1020px);
+}
+@media (max-width: 680px) {
+  .conversation-map {
+    top: 51px;
+    width: 42px;
+  }
+  .conversation-map-track {
+    left: 5px;
+    right: 7px;
+  }
+  .conversation-map-preview {
+    left: 38px;
+    width: min(360px, calc(100vw - 70px));
+  }
+  .conversation:not(.is-empty) .thread {
+    width: calc(100% - 56px);
+    margin-left: 48px;
+    margin-right: 8px;
+  }
+}
+
 .studio .jump-to-latest {
   position: absolute;
   z-index: 2;
