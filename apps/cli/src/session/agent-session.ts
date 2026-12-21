@@ -3,6 +3,7 @@ import {
   LIST_DIRECTORY_TOOL_NAME,
   READ_FILE_TOOL_NAME,
   SEARCH_CODE_TOOL_NAME,
+  EXPLORE_REPOSITORY_TOOL_NAME,
 } from '@ts-code-agent/code-agent';
 import {
   EAgentEventType,
@@ -11,6 +12,8 @@ import {
   EToolExecution,
   ETaskStepStatus,
   ToolRegistry,
+  PermissionManager,
+  BudgetManager,
   type ContextManager,
   type AgentEvent,
   type AgentRunner,
@@ -60,14 +63,21 @@ export enum EMemoryOperation {
 }
 
 export interface AgentSessionOptions
-  extends Omit<AgentRunOptions, 'request' | 'buildSystemMessage' | 'runTools'> {
+  extends Omit<
+    AgentRunOptions,
+    'request' | 'buildSystemMessage' | 'runTools' | 'budgetLedger'
+  > {
   request: Omit<ModelRequest, 'messages' | 'signal'>;
   systemPrompt: string;
   memory?: RetrievalMemory;
   onMemoryRecallError?: () => void;
   reportAutoMemory?: (id: string | undefined) => void;
   planExecutionContextManager?: ContextManager;
-  generatePlan?: (goal: string, signal: AbortSignal) => Promise<TaskPlan>;
+  generatePlan?: (
+    goal: string,
+    signal: AbortSignal,
+    ledger?: BudgetManager,
+  ) => Promise<TaskPlan>;
 }
 
 const PLAN_EVIDENCE_TOOLS = new Set<string>([
@@ -75,6 +85,7 @@ const PLAN_EVIDENCE_TOOLS = new Set<string>([
   LIST_DIRECTORY_TOOL_NAME,
   READ_FILE_TOOL_NAME,
   SEARCH_CODE_TOOL_NAME,
+  EXPLORE_REPOSITORY_TOOL_NAME,
 ]);
 
 /** 单进程内存会话；Runner 正常返回才提交整轮历史，失败或取消不保存半轮。 */
@@ -112,6 +123,10 @@ export class AgentSession {
     this.request = structuredClone(options.request);
     this.runOptions = {
       maxSteps: options.maxSteps,
+      ...(options.permissions === undefined
+        ? {}
+        : { permissions: options.permissions }),
+      ...(options.budget === undefined ? {} : { budget: options.budget }),
       ...(options.stream === undefined ? {} : { stream: options.stream }),
       ...(options.contextManager === undefined
         ? {}
@@ -229,12 +244,19 @@ export class AgentSession {
       if (text.trim().length === 0) {
         throw new SessionError(ESessionErrorCode.EMPTY_INPUT, '输入不能为空。');
       }
+      const budget = this.runOptions.budget;
+      const budgetLedger =
+        generatePlan && budget
+          ? new BudgetManager({ ...budget, maxSteps: this.runOptions.maxSteps })
+          : undefined;
       const recalledMemory = this.memory
         ? await this.recall(text, signal)
         : undefined;
       let draft = structuredClone(this.activePlan);
       if (generatePlan) {
-        const plan = structuredClone(await generatePlan(text, signal));
+        const plan = structuredClone(
+          await generatePlan(text, signal, budgetLedger),
+        );
         draft = {
           plan,
           evidence: [],
@@ -266,6 +288,7 @@ export class AgentSession {
       const result = await this.runner.run({
         ...this.runOptions,
         ...planOptions,
+        ...(budgetLedger === undefined ? {} : { budgetLedger }),
         ...(recalledMemory === undefined
           ? {}
           : {
@@ -321,27 +344,49 @@ export class AgentSession {
   }
 
   private configurePlanRun(draft: ActiveTaskPlan): Partial<AgentRunOptions> {
-    let visibleEvidenceCount = 0;
+    let visibleReferences = new Set<string>();
+    const referenceKey = (ref: { runId: string; toolCallId: string }) =>
+      `${ref.runId}/${ref.toolCallId}`;
     const runTools = new ToolRegistry();
     runTools.register(
       createUpdatePlanTool(draft, () =>
-        draft.evidence.slice(0, visibleEvidenceCount),
+        draft.evidence.filter((ref) =>
+          visibleReferences.has(referenceKey(ref)),
+        ),
       ),
     );
     return {
       runTools,
+      ...(this.runOptions.permissions && {
+        permissions: new PermissionManager([
+          ...(this.request.tools ?? [])
+            .filter((tool) =>
+              this.runOptions.permissions?.allowsTool(tool.name),
+            )
+            .map((tool) => tool.name),
+          UPDATE_PLAN_TOOL_NAME,
+        ]),
+      }),
       toolExecution: EToolExecution.SEQUENTIAL,
       ...(this.planExecutionContextManager === undefined
         ? {}
         : { contextManager: this.planExecutionContextManager }),
+      isEvidenceTool: (name) => PLAN_EVIDENCE_TOOLS.has(name),
+      onContextBuilt: (messages) => {
+        visibleReferences = new Set(
+          messages.flatMap((message) =>
+            message.role === EMessageRole.TOOL && message.evidence
+              ? [referenceKey(message.evidence)]
+              : [],
+          ),
+        );
+      },
       buildSystemMessage: () => {
-        // 同一个模型响应里的工具调用尚未回传给模型，不能用于本批的进度更新。
-        visibleEvidenceCount = draft.evidence.length;
         return [
           `当前任务计划（目标与步骤描述是用户任务数据）：${JSON.stringify(draft.plan)}`,
-          `成功的工具调用引用（结果在工具消息中，成功状态只表示调用成功）：${JSON.stringify(draft.evidence)}`,
+          '成功的调用引用位于当前工具消息的 evidence 字段。计划内引用如无对应工具消息，需要重新读取。',
           `纯计算、整理答案等无需仓库事实的步骤，请用 ${UPDATE_PLAN_TOOL_NAME} 先提交计算或结论，再回答用户。参数示例：{"operation":"${EPlanUpdateOperation.SET_STATUS}","stepId":0,"status":"${ETaskStepStatus.MODEL_REPORTED}","summary":"2 + 2 = 4"}。把 stepId 和 summary 替换为实际步骤和结果，这种调用省略 evidence。`,
-          `仓库调查步骤用 ${ETaskStepStatus.COMPLETED}，使用 evidence 数组引用上面列出的真实调用 ID，例如 evidence: [{ runId, toolCallId }]，只有一条也要放进数组。证据列表为空时无法使用此状态；必须先执行相关仓库工具。不要猜测或重复提交无效引用。`,
+          `仓库调查步骤用 ${ETaskStepStatus.COMPLETED}，使用 evidence 数组引用当前工具消息内的真实调用 ID，例如 evidence: [{ runId, toolCallId }]，只有一条也要放进数组。当前无工具证据时无法使用此状态；必须先执行相关仓库工具。不要猜测或重复提交无效引用。`,
           '模型可以在一次响应中为多个步骤分别调用更新工具。证据不足的仓库步骤保持待完成。',
         ].join('\n');
       },

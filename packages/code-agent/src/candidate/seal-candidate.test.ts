@@ -69,3 +69,29 @@ it('rejects implicit replacement of a base file with a directory', async () => {
   expect(git('for-each-ref', 'refs/agent-ui/candidates')).toBe('');
   expect(git('write-tree')).toBe(base);
 });
+
+it('rejects stale blob preconditions before publishing and supports guarded add, edit and delete', async () => {
+  writeFileSync(join(root, 'edit.txt'), 'base');
+  writeFileSync(join(root, 'remove.txt'), 'obsolete');
+  git('add', '--', 'edit.txt', 'remove.txt');
+  const base = git('write-tree');
+  const original = git('rev-parse', base + ':edit.txt');
+  const removed = git('rev-parse', base + ':remove.txt');
+
+  await expect(
+    sealCandidate(root, base, 'stale', [
+      { path: 'edit.txt', content: 'new', expectedBlob: removed },
+    ]),
+  ).rejects.toThrow(/baseline conflict/);
+  expect(git('for-each-ref', 'refs/agent-ui/candidates')).toBe('');
+
+  const candidate = await sealCandidate(root, base, 'guarded', [
+    { path: 'edit.txt', content: 'new', expectedBlob: original },
+    { path: 'add.txt', content: 'added', expectedBlob: null },
+    { path: 'remove.txt', content: null, expectedBlob: removed },
+  ]);
+  expect(git('diff', '--name-status', base, candidate.tree)).toBe(
+    'A\tadd.txt\nM\tedit.txt\nD\tremove.txt',
+  );
+  expect(git('write-tree')).toBe(base);
+});

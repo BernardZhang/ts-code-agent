@@ -1,3 +1,4 @@
+import { BudgetStopReason } from '../budget/manager.js';
 import {
   EAgentEventType,
   EAgentStatus,
@@ -289,6 +290,7 @@ export class TraceCollector {
       ![
         ...Object.values(ModelErrorCode),
         ...Object.values(EContextErrorCode),
+        ...Object.values(BudgetStopReason),
       ].includes(event.errorCode)
     ) {
       return false;

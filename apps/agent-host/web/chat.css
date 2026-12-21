@@ -354,6 +354,31 @@ body {
 .agent-turn p + p {
   margin-top: 7px;
 }
+.agent-failure {
+  border: 1px solid #eedad5;
+  border-radius: 10px;
+  background: #fcf1ee;
+  color: #863b3c;
+  padding: 10px 12px;
+}
+.agent-failure > strong {
+  color: #863b3c;
+}
+.failure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.failure-actions button {
+  border: 1px solid #d7b9b1;
+  border-radius: 7px;
+  background: #fffefa;
+  padding: 4px 10px;
+}
+.failure-actions button:hover:not(:disabled) {
+  background: #f7e7e4;
+}
 .agent-turn .agent-mark {
   width: 25px;
   height: 25px;

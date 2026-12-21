@@ -188,6 +188,7 @@ export function createCandidateVerifier(
       const stage = await mkdtemp(join(tmpdir(), 'agent-verify-'));
       const attempt = lifecycle?.id ?? randomUUID();
       const name = containerName(attempt);
+      const readyMarker = Buffer.from(`agent-ready:${attempt}\n`);
       const docker = (args: string[], options: Parameters<typeof command>[2]) =>
         command(
           'docker',
@@ -200,7 +201,6 @@ export function createCandidateVerifier(
         ...(signal ? { signal } : {}),
       };
       let creationAttempted = false;
-      let creationConfirmed = false;
       try {
         await exportCandidateTree(root, tree, stage, signal);
         const archive = await command(
@@ -244,8 +244,9 @@ export function createCandidateVerifier(
             '--entrypoint=/bin/sh',
             config.image,
             '-c',
-            'mkdir source && cd source && tar -xf - && exec "$@"',
+            'mkdir source && cd source && tar -xf - && command -v "$2" >/dev/null 2>&1 && printf "%s\\n" "$1" && shift && exec "$@"',
             'agent-check',
+            readyMarker.toString('utf8').trim(),
             ...config.argv,
           ],
           setup,
@@ -253,7 +254,6 @@ export function createCandidateVerifier(
         if (created.exitCode !== 0) {
           throw new Error('Isolated container creation failed.');
         }
-        creationConfirmed = true;
         const run = await docker(['start', '--attach', '--interactive', name], {
           ...setup,
           timeout: 60_000,
@@ -280,23 +280,30 @@ export function createCandidateVerifier(
         if (exitCode === 0 && run.exitCode !== 0) {
           throw new Error('Container attachment failed.');
         }
+        if (!run.stdout.subarray(0, readyMarker.length).equals(readyMarker)) {
+          throw new Error('Isolated verification setup failed.');
+        }
         return {
           exitCode,
           elapsedMs: Math.round(performance.now() - started),
-          output: Buffer.concat([run.stdout, run.stderr])
+          output: Buffer.concat([
+            run.stdout.subarray(readyMarker.length),
+            run.stderr,
+          ])
             .subarray(0, 64 * 1024)
             .toString('utf8'),
         };
       } finally {
-        await rm(stage, { recursive: true, force: true });
-        if (creationAttempted) {
-          try {
-            await recoverValidationContainer(config.socket, attempt);
-            if (creationConfirmed) {
+        try {
+          await rm(stage, { recursive: true, force: true });
+        } finally {
+          if (creationAttempted) {
+            try {
+              await recoverValidationContainer(config.socket, attempt);
               lifecycle?.forget();
+            } catch {
+              // Retain the resource record until a later successful recovery.
             }
-          } catch {
-            // Retain the resource record until a later successful recovery.
           }
         }
       }

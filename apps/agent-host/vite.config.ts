@@ -1,18 +1,6 @@
-import { defineConfig } from 'electron-vite';
-import { resolve } from 'path';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
 
-export default defineConfig({
-  preload: {
-    build: {
-      rollupOptions: {
-        input: {
-          index: resolve(__dirname, 'src/preload/index.ts')
-        },
-        output: {
-          format: 'cjs',
-          entryFileNames: '[name].cjs'
-        }
-      }
-    }
-  }
-});
+// Desktop development serves the renderer through Vite. The CommonJS
+// preload ships beside the TypeScript build output.
+export default defineConfig({ plugins: [react()] });

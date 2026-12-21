@@ -18,6 +18,7 @@ export type ModelMessage =
   | {
       role: EMessageRole.TOOL;
       name: string;
+      evidence?: { runId: string; toolCallId: string };
       content: string;
     };
 

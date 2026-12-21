@@ -6,6 +6,7 @@ import {
   EAgentRunFailure,
   ModelErrorCode,
   EContextErrorCode,
+  BudgetStopReason,
   ToolErrorCode,
   type TraceRecord,
 } from '@ts-code-agent/core';
@@ -125,7 +126,11 @@ const eventSchema = z.union([
     steps: count,
     status: z.union([z.enum(EAgentStatus), z.enum(EAgentRunFailure)]),
     errorCode: z
-      .union([z.enum(ModelErrorCode), z.enum(EContextErrorCode)])
+      .union([
+        z.enum(ModelErrorCode),
+        z.enum(EContextErrorCode),
+        z.enum(BudgetStopReason),
+      ])
       .optional(),
   }),
 ]);

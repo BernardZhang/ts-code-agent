@@ -435,3 +435,49 @@ describe('ContextManager', () => {
     expect(result.length).toBeLessThan(multipleTurnsMessages.length);
   });
 });
+
+it('reuses validated estimates across projections with a shared run cache', () => {
+  let estimates = 0;
+  const manager = new ContextManager(
+    { contextWindow: 10, reservedOutputTokens: 0, toolDefinitionTokens: 0 },
+    () => {
+      estimates++;
+      return 1;
+    },
+  );
+  const messages = multipleTurnsMessages.slice(0, 3);
+  const cache = new WeakMap<ModelMessage, number>();
+  expect(manager.buildContext(messages, cache)).toEqual(messages);
+  expect(manager.estimateMessageTokens(messages, cache)).toBe(3);
+  expect(manager.buildContext(messages, cache)).toEqual(messages);
+  expect(estimates).toBe(3);
+  manager.buildContext(messages, new WeakMap());
+  expect(estimates).toBe(6);
+});
+
+it('keeps short historical facts and qualifying failures in a bounded excerpt', () => {
+  const manager = new ContextManager(
+    {
+      contextWindow: 430,
+      reservedOutputTokens: 0,
+      toolDefinitionTokens: 0,
+      summarizeDroppedTurns: true,
+    },
+    ({ content }) => content.length,
+  );
+  const history: ModelMessage[] = [
+    { role: EMessageRole.USER, content: 'Inspect the repository' },
+    { role: EMessageRole.TOOL, name: 'read_file', content: 'Version is 2' },
+    { role: EMessageRole.TOOL, name: 'git_status', content: 'Error: timeout' },
+    { role: EMessageRole.ASSISTANT, content: 'x'.repeat(500) },
+    { role: EMessageRole.USER, content: 'Is the repo clean?' },
+  ];
+  const result = manager.buildContext(history);
+  expect(result).toHaveLength(2);
+  expect(result[0]?.content).toContain('Version is 2');
+  expect(result[0]?.content).toContain('Error: timeout');
+  expect(result[0]?.content).toContain('原工具结果已不可见');
+  expect(result.at(-1)).toBe(history.at(-1));
+  expect(manager.estimateMessageTokens(result)).toBeLessThanOrEqual(430);
+  expect(history).toHaveLength(5);
+});

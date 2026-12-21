@@ -1,5 +1,5 @@
 // The preload entry point for the Electron app.
-// This file is compiled by electron-vite into CommonJS and exposed to the renderer.
+// The packaged CommonJS bridge lives in desktop-preload.cjs.
 
 import { contextBridge, ipcRenderer } from 'electron';
 
@@ -26,7 +26,11 @@ export interface AgentDesktop {
    * @param method HTTP method, "GET" or "POST"
    * @param body   optional body for POST requests
    */
-  request(path: string, method: 'GET' | 'POST', body?: any): Promise<any>;
+  request(
+    path: string,
+    method: 'GET' | 'POST',
+    body?: unknown,
+  ): Promise<unknown>;
 }
 
 const agentDesktop: AgentDesktop = {

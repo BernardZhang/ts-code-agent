@@ -91,7 +91,12 @@ export class OllamaProvider implements ModelProvider {
               return {
                 role: message.role,
                 tool_name: message.name,
-                content: message.content,
+                content: message.evidence
+                  ? JSON.stringify({
+                      evidence: message.evidence,
+                      result: message.content,
+                    })
+                  : message.content,
               };
             }
 

@@ -26,3 +26,9 @@ export {
   PostgresMemoryStore,
   type PostgresMemoryStoreOptions,
 } from './postgres/memory-store.js';
+
+export * from './mcp/client.js';
+export * from './mcp/demo-client.js';
+export * from './mcp/demo-contract.js';
+
+export * from './workflow/file-store.js';
