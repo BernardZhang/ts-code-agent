@@ -653,6 +653,7 @@ function App() {
   const delivered = task?.delivery?.status === 'published';
   const deliveryPending = task?.delivery?.status === 'pending';
   const policyChanged =
+    canVerify &&
     snapshot?.requiredCheckIds.includes('isolated-validation') &&
     snapshot.policyId !== task?.currentPolicyId;
   const directoryTask = task?.workspace.mode === WorkspaceMode.DIRECTORY;
@@ -678,7 +679,7 @@ function App() {
         verification.passedCheckIds.includes(check),
       ).length
     : 0;
-  const canDeliver = Boolean(
+  const canDeliverVerified = Boolean(
     snapshot &&
       evidenceMatches &&
       !policyChanged &&
@@ -688,6 +689,17 @@ function App() {
       reviewed === snapshot.reviewItemIds.length &&
       checks === snapshot.requiredCheckIds.length,
   );
+  const canDeliverUnverified = Boolean(
+    snapshot &&
+      !canVerify &&
+      !verification?.running &&
+      !updatesLocked &&
+      !snapshot.unresolvedConflict &&
+      reviewed > 0 &&
+      reviewed === snapshot.reviewItemIds.length &&
+      snapshot.requiredCheckIds.every((id) => id === 'isolated-validation'),
+  );
+  const canDeliver = canDeliverVerified || canDeliverUnverified;
 
   async function act(
     kind:
@@ -711,7 +723,12 @@ function App() {
             : {
                 revision: task.snapshot.revision,
                 ...(kind === 'approve'
-                  ? { requestId: crypto.randomUUID() }
+                  ? {
+                      requestId: crypto.randomUUID(),
+                      ...(canDeliverUnverified && !canDeliverVerified
+                        ? { allowUnverified: true }
+                        : {}),
+                    }
                   : {}),
               },
         ),
@@ -1908,6 +1925,14 @@ function App() {
                         验证策略已经变化，请重新运行检查。
                       </p>
                     )}
+                    {canDeliverUnverified &&
+                      !canDeliverVerified &&
+                      !delivered && (
+                        <p className="message">
+                          当前 Host
+                          未配置隔离验证；已完成全部人工审阅，确认后将直接写入目标。
+                        </p>
+                      )}
                     <dl>
                       <dt>局部审阅</dt>
                       <dd>

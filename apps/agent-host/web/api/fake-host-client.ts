@@ -273,12 +273,13 @@ export function createFakeHostClient(
       record('verify', [taskId, revision]);
       return (overrides.verify ?? defaults.verify)(taskId, revision);
     },
-    approve(taskId, revision, requestId) {
-      record('approve', [taskId, revision, requestId]);
+    approve(taskId, revision, requestId, options) {
+      record('approve', [taskId, revision, requestId, options]);
       return (overrides.approve ?? defaults.approve)(
         taskId,
         revision,
         requestId,
+        options,
       );
     },
     resumeDelivery(taskId, revision) {

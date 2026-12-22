@@ -17,6 +17,7 @@ import {
   evaluateDelivery,
   CandidateProposalMissing,
   EvaluationStatus,
+  UNVERIFIED_APPROVAL_ATTEMPT_ID,
   readCandidateDiff,
   releaseCandidate,
   hashReviewPatch,
@@ -63,6 +64,7 @@ const MAX_REVISIONS_PER_TASK = 3;
 const approvalSchema = z.strictObject({
   requestId: z.string().min(1).max(128),
   revision: z.number().int().nonnegative(),
+  allowUnverified: z.boolean().optional(),
 });
 
 const replyContextSchema = z
@@ -756,13 +758,22 @@ export async function createTaskHost(
         intents.settle(taskId, delivery.requestId, IntentStatus.WITHDRAWN);
         return json(200, { status: IntentStatus.WITHDRAWN });
       }
+      const allowUnverifiedResume =
+        !verifier &&
+        delivery.attemptId === UNVERIFIED_APPROVAL_ATTEMPT_ID &&
+        task.snapshot.requiredCheckIds.every((id) => id === VERIFY_CHECK);
       if (
+        !allowUnverifiedResume &&
         task.snapshot.requiredCheckIds.includes(VERIFY_CHECK) &&
         task.snapshot.policyId !== verifier?.policyId
       ) {
         return json(409, { code: HostErrorCode.VERIFICATION_POLICY_CHANGED });
       }
-      const decision = evaluateDelivery(task.snapshot, delivery.revision);
+      const decision = evaluateDelivery(
+        task.snapshot,
+        delivery.revision,
+        allowUnverifiedResume ? { allowUnverified: true } : undefined,
+      );
       if (
         decision.status !== EvaluationStatus.READY ||
         decision.candidateId !== delivery.candidateId ||
@@ -914,8 +925,14 @@ export async function createTaskHost(
       if (!existing && latest?.status === IntentStatus.PUBLISHED) {
         return json(409, { code: HostErrorCode.ALREADY_DELIVERED });
       }
+      const allowUnverified = Boolean(
+        input.allowUnverified &&
+          !verifier &&
+          task.snapshot.requiredCheckIds.every((id) => id === VERIFY_CHECK),
+      );
       if (
         !existing &&
+        !allowUnverified &&
         task.snapshot.requiredCheckIds.includes(VERIFY_CHECK) &&
         task.snapshot.policyId !== verifier?.policyId
       ) {
@@ -930,7 +947,9 @@ export async function createTaskHost(
           tasks,
           {
             taskId,
-            ...input,
+            requestId: input.requestId,
+            revision: input.revision,
+            allowUnverified,
           },
           shutdown.signal,
         );

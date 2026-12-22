@@ -74,6 +74,7 @@ export interface HostClient {
     taskId: string,
     revision: number,
     requestId: string,
+    options?: { allowUnverified?: boolean },
   ): Promise<DeliveryResult>;
   resumeDelivery(taskId: string, revision: number): Promise<DeliveryResult>;
   withdrawDelivery(taskId: string, revision: number): Promise<DeliveryResult>;
@@ -277,10 +278,14 @@ export function createHostClient(transport: HostTransport): HostClient {
     async verify(taskId, revision) {
       await sendOk('/tasks/' + taskId + '/verify', { revision });
     },
-    approve(taskId, revision, requestId) {
+    approve(taskId, revision, requestId, options) {
       return sendJson('/tasks/' + taskId + '/approve', deliveryResultSchema, {
         method: 'POST',
-        payload: { revision, requestId },
+        payload: {
+          revision,
+          requestId,
+          ...(options?.allowUnverified ? { allowUnverified: true } : {}),
+        },
       });
     },
     resumeDelivery(taskId, revision) {

@@ -236,6 +236,74 @@ it('returns deliveryReadiness from GET /api/tasks/:id and still enforces server-
       JSON.stringify({ revision: 1, requestId: 'req-unreviewed' }),
     );
     expect(unreviewedApprove.status).toBe(409);
+
+    // Even with allowUnverified=true, a Host WITH a configured verifier still rejects unverified approval.
+    const bypassAttempt = await host.request(
+      'POST',
+      '/api/tasks/task-1/approve',
+      'application/json',
+      JSON.stringify({
+        revision: 1,
+        requestId: 'req-bypass',
+        allowUnverified: true,
+      }),
+    );
+    expect(bypassAttempt.status).toBe(409);
+  } finally {
+    await host.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('allows explicit allowUnverified approval only when no verifier is configured and all review items are checked', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'agent-unverified-approve-'));
+  const dbPath = join(dir, 'host.db');
+  const task = makeTask(
+    {
+      revision: 0,
+      policyId: 'local-verification-v1',
+      reviewedItemIds: ['item-1'],
+      verification: null,
+    },
+    { root: dir },
+  );
+  const store = new TaskStateStore(dbPath);
+  try {
+    store.register('task-unverified', task, 'Demo without docker');
+  } finally {
+    store.close();
+  }
+
+  const host = await createTaskHost(dbPath);
+  try {
+    // Incomplete review (1/2) is rejected even with allowUnverified=true.
+    const incomplete = await host.request(
+      'POST',
+      '/api/tasks/task-unverified/approve',
+      'application/json',
+      JSON.stringify({
+        revision: 0,
+        requestId: 'req-incomplete',
+        allowUnverified: true,
+      }),
+    );
+    expect(incomplete.status).toBe(409);
+
+    // Without allowUnverified=true, approval is still rejected.
+    const reviewSecond = await host.request(
+      'POST',
+      '/api/tasks/task-unverified/review',
+      'application/json',
+      JSON.stringify({ revision: 0, item: 'item-2' }),
+    );
+    expect(reviewSecond.status).toBe(200);
+    const missingFlag = await host.request(
+      'POST',
+      '/api/tasks/task-unverified/approve',
+      'application/json',
+      JSON.stringify({ revision: 1, requestId: 'req-no-flag' }),
+    );
+    expect(missingFlag.status).toBe(409);
   } finally {
     await host.close();
     await rm(dir, { recursive: true, force: true });

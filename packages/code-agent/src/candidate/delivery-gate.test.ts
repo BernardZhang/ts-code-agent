@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   evaluateDelivery,
   EvaluationStatus,
+  UNVERIFIED_APPROVAL_ATTEMPT_ID,
   type DeliverySnapshot,
 } from './delivery-gate.js';
 
@@ -70,5 +71,34 @@ describe('delivery gate', () => {
         EvaluationStatus.VERIFICATION_REQUIRED,
       );
     }
+  });
+
+  it('allows explicit allowUnverified only when fully reviewed and not running or conflicted', () => {
+    expect(
+      evaluateDelivery({ ...ready, verification: null }, 6, {
+        allowUnverified: true,
+      }),
+    ).toEqual({
+      status: EvaluationStatus.READY,
+      revision: 6,
+      candidateId: 'candidate-2',
+      tree: 'tree-2',
+      policyId: 'policy-3',
+      attemptId: UNVERIFIED_APPROVAL_ATTEMPT_ID,
+    });
+    expect(
+      evaluateDelivery(
+        { ...ready, verification: null, reviewedItemIds: ['file-1:hunk-1'] },
+        6,
+        { allowUnverified: true },
+      ).status,
+    ).toBe(EvaluationStatus.REVIEW_REQUIRED);
+    expect(
+      evaluateDelivery(
+        { ...ready, verification: { ...evidence, running: true } },
+        6,
+        { allowUnverified: true },
+      ).status,
+    ).toBe(EvaluationStatus.VERIFICATION_REQUIRED);
   });
 });
