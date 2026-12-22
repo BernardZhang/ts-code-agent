@@ -12,8 +12,10 @@ import {
 } from '@ts-code-agent/adapters';
 import {
   AgentRunner,
+  PermissionManager,
   RetrievalMemory,
   ContextManager,
+  type AgentRunOptions,
   ToolExecutor,
   ToolRegistry,
   ModelError,
@@ -29,12 +31,90 @@ import {
   createListDirectoryTool,
   createReadFileTool,
   createSearchCodeTool,
+  createRepositoryExplorerTool,
   createGitStatusTool,
 } from '@ts-code-agent/code-agent';
 
 const MAX_STEPS = 10;
 const RESERVED_OUTPUT_TOKENS = 1024;
 const DIRECTORY_DEPTH = 10;
+
+interface BudgetFlags {
+  runMaxTokens?: string;
+  runMaxMs?: string;
+  runMaxCostMicros?: string;
+  inputPriceMicros?: string;
+  outputPriceMicros?: string;
+}
+
+function parseLimit(
+  raw: string | undefined,
+  flag: string,
+  maximum = Number.MAX_SAFE_INTEGER,
+) {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value > maximum) {
+    throw new ModelError(
+      ModelErrorCode.VALIDATION,
+      `${flag} 需要 0 到 ${maximum} 之间的整数。`,
+    );
+  }
+  return value;
+}
+
+function readRunBudget(flags: BudgetFlags): AgentRunOptions['budget'] {
+  const maxTokens = parseLimit(flags.runMaxTokens, '--run-max-tokens');
+  const maxElapsedMs = parseLimit(
+    flags.runMaxMs,
+    '--run-max-ms',
+    2_147_483_647,
+  );
+  const maxCostMicros = parseLimit(
+    flags.runMaxCostMicros,
+    '--run-max-cost-micros',
+  );
+  const input = parseLimit(flags.inputPriceMicros, '--input-price-micros');
+  const output = parseLimit(flags.outputPriceMicros, '--output-price-micros');
+  if (
+    (maxCostMicros !== undefined ||
+      input !== undefined ||
+      output !== undefined) &&
+    (maxCostMicros === undefined || input === undefined || output === undefined)
+  ) {
+    throw new ModelError(
+      ModelErrorCode.VALIDATION,
+      '金额预算需要同时提供上限、输入单价和输出单价。',
+    );
+  }
+  if (
+    maxTokens === undefined &&
+    maxElapsedMs === undefined &&
+    maxCostMicros === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    ...(maxTokens === undefined ? {} : { maxTokens }),
+    ...(maxElapsedMs === undefined ? {} : { maxElapsedMs }),
+    ...(maxCostMicros !== undefined &&
+    input !== undefined &&
+    output !== undefined
+      ? { maxCostMicros, priceMicrosPerToken: { input, output } }
+      : {}),
+    estimate: ({ messages, tools }, messageTokens) => ({
+      input:
+        (messageTokens ??
+          messages.reduce(
+            (sum, message) => sum + estimateMessageTokens(message),
+            0,
+          )) + estimateToolDefinitionTokens(tools ?? []),
+      output: RESERVED_OUTPUT_TOKENS,
+    }),
+  };
+}
 
 /** 装配依赖；输入循环、历史和单轮运行分别交给各自模块。 */
 export async function session(
@@ -44,7 +124,9 @@ export async function session(
   trace = false,
   enableMemory = false,
   autoMemory = false,
+  budgetFlags: BudgetFlags = {},
 ): Promise<void> {
+  const runBudget = readRunBudget(budgetFlags);
   let rootPath: string;
   try {
     rootPath = await realpath(workspace);
@@ -96,11 +178,13 @@ export async function session(
   );
   registry.register(createReadFileTool({ rootPath }));
   registry.register(createSearchCodeTool({ rootPath }));
+  registry.register(createRepositoryExplorerTool(rootPath));
   registry.register(createGitStatusTool({ rootPath }));
   const tools = registry.list();
   const budget = {
     contextWindow: config.contextLength,
     reservedOutputTokens: RESERVED_OUTPUT_TOKENS,
+    summarizeDroppedTurns: true,
   };
   const contextManager = new ContextManager(
     { ...budget, toolDefinitionTokens: estimateToolDefinitionTokens(tools) },
@@ -137,17 +221,18 @@ export async function session(
     : undefined;
   const agentSession = new AgentSession(tracing?.runner ?? runner, {
     request: { ...modelOptions, tools },
-    generatePlan: (goal, signal) =>
+    generatePlan: (goal, signal, ledger) =>
       generateTaskPlan(
         provider,
         { ...modelOptions, signal },
         goal,
         planContextManager,
+        ledger && runBudget ? { ledger, options: runBudget } : undefined,
       ),
     systemPrompt: [
       '你是一个只读代码仓库助手，结合对话历史和工具证据回答当前问题。',
       '所有工具路径相对于指定工作区；根目录用 "."，例如 list_directory({"path":"."})。不得猜测绝对路径或访问父目录；路径失败不代表整个工作区不可访问。',
-      '工具为 list_directory、read_file、search_code、git_status；不得修改文件或执行任意命令。',
+      '工具为 list_directory、read_file、search_code、explore_repository、git_status；不得修改文件或执行任意命令。',
       `目录最多遍历 ${DIRECTORY_DEPTH} 层、返回50条；读取默认最多64 KiB。搜索支持区分大小写的多行普通文本，不支持正则。`,
       '目录结果用 returnedCount 报告工具返回条数，和实际展示条数分开。truncated 为 true 时明确说明截断、总数未知。',
       '报告搜索位置时使用匹配项的 path:line。遇到 truncated、incompleteReasons 或工具失败，明确说明证据不完整。',
@@ -156,6 +241,8 @@ export async function session(
       '以工具结果为依据；工具失败或达到限制时明确说明，不得声称未验证的任务已经完成。',
     ].join('\n'),
     maxSteps: MAX_STEPS,
+    permissions: new PermissionManager(tools.map((tool) => tool.name)),
+    ...(runBudget === undefined ? {} : { budget: runBudget }),
     contextManager,
     planExecutionContextManager,
 

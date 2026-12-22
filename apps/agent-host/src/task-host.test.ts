@@ -244,18 +244,20 @@ it('reports model failures in the response and terminal activity without exposin
   }
 });
 
+function deferredVoid() {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 it('runs independent creates and checks concurrently while reserving each task for its active operation', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'agent-parallel-tasks-'));
-  const createStarted = [
-    Promise.withResolvers<void>(),
-    Promise.withResolvers<void>(),
-  ];
-  const releaseCreates = Promise.withResolvers<void>();
-  const checkStarted = [
-    Promise.withResolvers<void>(),
-    Promise.withResolvers<void>(),
-  ];
-  const releaseChecks = Promise.withResolvers<void>();
+  const createStarted = [deferredVoid(), deferredVoid()];
+  const releaseCreates = deferredVoid();
+  const checkStarted = [deferredVoid(), deferredVoid()];
+  const releaseChecks = deferredVoid();
   const run: RunTask = async (goal) => {
     const index = goal === 'First task' ? 0 : 1;
     createStarted[index]?.resolve();

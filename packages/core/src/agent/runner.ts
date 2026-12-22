@@ -1,3 +1,10 @@
+import type { PermissionManager } from '../permissions/manager.js';
+import {
+  BudgetError,
+  BudgetManager,
+  BudgetStopReason,
+  type RunBudget,
+} from '../budget/manager.js';
 import { ContextError, type EContextErrorCode } from '../context/errors.js';
 import type { ContextManager } from '../context/manager.js';
 import { ModelError, ModelErrorCode } from '../model/errors.js';
@@ -57,7 +64,7 @@ type AgentEventData =
       type: EAgentEventType.RUN_FINISHED;
       steps: number;
       status: EAgentStatus | EAgentRunFailure;
-      errorCode?: ModelErrorCode | EContextErrorCode;
+      errorCode?: ModelErrorCode | EContextErrorCode | BudgetStopReason;
     };
 
 export type AgentEvent = AgentEventData & { runId: string; elapsedMs: number };
@@ -70,6 +77,17 @@ export interface AgentRunOptions {
   maxSteps: number;
   toolExecution?: EToolExecution;
   contextManager?: ContextManager;
+  permissions?: PermissionManager;
+  /** Observe the exact projection sent to the provider. */
+  isEvidenceTool?: (name: string) => boolean;
+  onContextBuilt?: (messages: readonly ModelMessage[]) => void;
+  budgetLedger?: BudgetManager;
+  budget?: Omit<RunBudget, 'maxSteps'> & {
+    estimate: (
+      request: ModelRequest,
+      messageTokens?: number,
+    ) => { input: number; output: number };
+  };
   /** Rebuilds transient system context before each model request. */
   buildSystemMessage?: () => string;
   /** Tools scoped to this run, advertised alongside the request tools. */
@@ -109,7 +127,25 @@ export class AgentRunner {
       throw new Error('maxSteps 必须是正的安全整数');
     }
 
-    const signal = options.request.signal ?? new AbortController().signal;
+    const userSignal = options.request.signal ?? new AbortController().signal;
+    const budget =
+      options.budgetLedger ??
+      (options.budget
+        ? new BudgetManager({ ...options.budget, maxSteps })
+        : undefined);
+    const timeout = new AbortController();
+    const limit = options.budget?.maxElapsedMs;
+    const timer =
+      limit === undefined
+        ? undefined
+        : setTimeout(
+            () => timeout.abort(new BudgetError(BudgetStopReason.TIME)),
+            Math.max(0, Math.ceil(limit - (budget?.snapshot.elapsedMs ?? 0))),
+          );
+    const signal =
+      timer === undefined
+        ? userSignal
+        : AbortSignal.any([userSignal, timeout.signal]);
     const runId = options.runId ?? crypto.randomUUID();
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(runId)) {
       throw new RangeError('runId 必须为1到128位字母、数字、下划线或连字符');
@@ -126,22 +162,30 @@ export class AgentRunner {
     let result: AgentResult;
     try {
       emit({ type: EAgentEventType.RUN_STARTED });
-      result = await this.runLoop(options, signal, emit);
-    } catch (error) {
+      result = await this.runLoop(options, signal, emit, runId, budget);
+    } catch (caught) {
+      const error =
+        timeout.signal.aborted && !userSignal.aborted
+          ? timeout.signal.reason
+          : caught;
       const errorCode =
-        error instanceof ModelError || error instanceof ContextError
+        error instanceof ModelError ||
+        error instanceof ContextError ||
+        error instanceof BudgetError
           ? error.code
           : undefined;
       emit({
         type: EAgentEventType.RUN_FINISHED,
         steps,
         status:
-          signal.aborted || errorCode === ModelErrorCode.CANCELLED
+          userSignal.aborted || errorCode === ModelErrorCode.CANCELLED
             ? EAgentRunFailure.CANCELLED
             : EAgentRunFailure.FAILED,
         ...(errorCode === undefined ? {} : { errorCode }),
       });
       throw error;
+    } finally {
+      clearTimeout(timer);
     }
     emit({
       type: EAgentEventType.RUN_FINISHED,
@@ -155,6 +199,8 @@ export class AgentRunner {
     options: AgentRunOptions,
     signal: AbortSignal,
     emit: EmitAgentEvent,
+    runId: string,
+    budget?: BudgetManager,
   ): Promise<AgentResult> {
     const runTools = options.runTools;
     const scopedExecutor = runTools ? new ToolExecutor(runTools) : undefined;
@@ -162,10 +208,20 @@ export class AgentRunner {
       ...options.request,
       signal,
       messages: [...options.request.messages],
-      ...(runTools
-        ? { tools: [...(options.request.tools ?? []), ...runTools.list()] }
+      ...(runTools || options.permissions
+        ? {
+            tools: [
+              ...(options.request.tools ?? []),
+              ...(runTools?.list() ?? []),
+            ].filter(
+              (tool) => options.permissions?.allowsTool(tool.name) ?? true,
+            ),
+          }
         : {}),
     };
+
+    // 消息在运行中只追加。新建的临时系统消息会重新估算。
+    const estimateCache = new WeakMap<ModelMessage, number>();
 
     // loop 限制最大访问模型次数maxSteps
     for (let step = 1; step <= options.maxSteps; step++) {
@@ -187,18 +243,33 @@ export class AgentRunner {
           ]
         : request.messages;
       const contextMessages =
-        options.contextManager?.buildContext(messages) ?? messages;
+        options.contextManager?.buildContext(messages, estimateCache) ??
+        messages;
+      const modelRequest = { ...request, messages: contextMessages };
+      if (budget && options.budget) {
+        const reason = budget.admit(
+          options.budget.estimate(
+            modelRequest,
+            options.contextManager?.estimateMessageTokens(
+              contextMessages,
+              estimateCache,
+            ),
+          ),
+        );
+        if (reason) {
+          throw new BudgetError(reason);
+        }
+      }
+      options.onContextBuilt?.(contextMessages);
       emit({ type: EAgentEventType.MODEL_STARTED, step });
       signal.throwIfAborted();
       const modelResult = await this.generateResponse(
-        {
-          ...request,
-          messages: contextMessages,
-        },
+        modelRequest,
         options.stream,
         step,
         emit,
       );
+      budget?.settle(modelResult.usage);
       const toolCalls = modelResult.toolCalls;
 
       signal.throwIfAborted();
@@ -212,6 +283,11 @@ export class AgentRunner {
           ? {}
           : { finishReason: modelResult.finishReason }),
       });
+
+      const exhausted = budget?.exceeded();
+      if (exhausted) {
+        throw new BudgetError(exhausted);
+      }
 
       // 同步事件订阅方也可能取消任务，不再追加消息或执行工具。
       signal.throwIfAborted();
@@ -255,9 +331,14 @@ export class AgentRunner {
             runTools?.get(tool.name) && scopedExecutor
               ? scopedExecutor
               : this.toolExecutor;
-          result = await executor.execute(tool.name, tool.arguments, {
-            signal,
-          });
+          result = await executor.execute(
+            tool.name,
+            tool.arguments,
+            { signal },
+            options.permissions
+              ? { permissions: options.permissions }
+              : undefined,
+          );
           content = JSON.stringify(result, (_key, value: unknown) =>
             typeof value === 'bigint' ? value.toString(10) : value,
           );
@@ -283,6 +364,9 @@ export class AgentRunner {
           role: EMessageRole.TOOL,
           name: tool.name,
           content,
+          ...(options.isEvidenceTool?.(tool.name) && result.success
+            ? { evidence: { runId, toolCallId: fields.toolCallId } }
+            : {}),
         } satisfies ModelMessage;
       };
 

@@ -1,3 +1,4 @@
+import type { PermissionManager } from '../permissions/manager.js';
 import type { ToolExecutionContext } from './definition.js';
 import type { ToolRegistry } from './registry.js';
 import { ToolErrorCode, type ToolResult } from './result.js';
@@ -29,8 +30,17 @@ export class ToolExecutor {
     name: string,
     rawArguments: unknown,
     context: ToolExecutionContext,
-    options?: { timeoutMs?: number },
+    options?: { timeoutMs?: number; permissions?: PermissionManager },
   ): Promise<ToolResult> {
+    if (options?.permissions && !options.permissions.allowsTool(name)) {
+      return {
+        success: false,
+        error: {
+          code: ToolErrorCode.PERMISSION_DENIED,
+          message: '当前任务未授权调用该工具',
+        },
+      };
+    }
     const tool = this.registry.get(name);
 
     if (!tool) {

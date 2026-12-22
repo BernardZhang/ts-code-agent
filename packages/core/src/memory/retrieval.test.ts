@@ -1,3 +1,4 @@
+import { BudgetManager, BudgetStopReason } from '../budget/manager.js';
 import { expect, it, vi } from 'vitest';
 import type { MemoryStore } from './store.js';
 import { RetrievalMemory } from './retrieval.js';
@@ -73,4 +74,51 @@ it('向量化结束后已取消时不写入', async () => {
     memory.save('test-service', '需要 Redis', controller.signal),
   ).rejects.toMatchObject({ name: 'AbortError' });
   expect(store.save).not.toHaveBeenCalled();
+});
+
+it('rejects before embedding and before subsequent stores when actual usage exceeds the budget', async () => {
+  const { memory, store, embed } = setup();
+  const signal = new AbortController().signal;
+  const denied = new BudgetManager({ maxSteps: 2, maxTokens: 0 });
+  await expect(memory.recall('a', signal, denied)).rejects.toMatchObject({
+    code: BudgetStopReason.TOKENS,
+  });
+  expect(embed).not.toHaveBeenCalled();
+  const ledger = new BudgetManager({
+    maxSteps: 3,
+    maxTokens: 4,
+    maxCostMicros: 8,
+    priceMicrosPerToken: { input: 2, output: 9 },
+  });
+  embed.mockResolvedValueOnce({
+    model: 'actual:model',
+    embeddings: [[1, 0]],
+    inputTokens: 3,
+  });
+  await memory.recall('a', signal, ledger);
+  expect(ledger.snapshot).toMatchObject({ steps: 1, tokens: 3, costMicros: 6 });
+  embed.mockResolvedValueOnce({
+    model: 'actual:model',
+    embeddings: [[1, 0]],
+    inputTokens: 2,
+  });
+  await expect(memory.save('id', 'a', signal, ledger)).rejects.toMatchObject({
+    code: BudgetStopReason.TOKENS,
+  });
+  expect(store.save).not.toHaveBeenCalled();
+  expect(ledger.snapshot).toMatchObject({
+    steps: 2,
+    tokens: 5,
+    costMicros: 10,
+  });
+});
+
+it('fails closed when embedding usage is unavailable', async () => {
+  const { memory, store } = setup();
+  const ledger = new BudgetManager({ maxSteps: 2, maxTokens: 10 });
+  await expect(
+    memory.update('id', 'a', new AbortController().signal, ledger),
+  ).rejects.toMatchObject({ code: BudgetStopReason.UNKNOWN_USAGE });
+  expect(store.update).not.toHaveBeenCalled();
+  expect(ledger.snapshot.tokens).toBeUndefined();
 });

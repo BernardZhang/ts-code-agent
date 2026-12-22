@@ -1,6 +1,10 @@
 import { ModelErrorCode } from '@ts-code-agent/core';
 import {
   EMessageRole,
+  BudgetError,
+  BudgetStopReason,
+  type AgentRunOptions,
+  type BudgetManager,
   ETaskStepStatus,
   ModelError,
   type ContextManager,
@@ -58,6 +62,10 @@ export async function generateTaskPlan(
   request: Omit<ModelRequest, 'messages' | 'tools' | 'jsonSchema'>,
   goal: string,
   contextManager?: ContextManager,
+  budget?: {
+    ledger: BudgetManager;
+    options: NonNullable<AgentRunOptions['budget']>;
+  },
 ): Promise<TaskPlan> {
   request.signal?.throwIfAborted();
   if (!provider.capabilities.structuredOutput) {
@@ -76,12 +84,54 @@ export async function generateTaskPlan(
   ];
   const jsonSchema = z.toJSONSchema(planSchema);
   // 结构化输出的 Schema 随请求发送，也计入规划请求预算。
-  contextManager?.buildContext([
+  const sizingMessages: ModelMessage[] = [
     ...messages,
     { role: EMessageRole.SYSTEM, content: JSON.stringify(jsonSchema) },
-  ]);
-  const result = await provider.generate({ ...request, messages, jsonSchema });
-  request.signal?.throwIfAborted();
+  ];
+  contextManager?.buildContext(sizingMessages);
+  const modelRequest = { ...request, messages, jsonSchema };
+  const reason = budget?.ledger.admit(
+    budget.options.estimate(
+      {
+        ...modelRequest,
+        messages: sizingMessages,
+      },
+      contextManager?.estimateMessageTokens(sizingMessages),
+    ),
+  );
+  if (reason) {
+    throw new BudgetError(reason);
+  }
+  const limit = budget?.options.maxElapsedMs;
+  const deadline =
+    limit === undefined
+      ? undefined
+      : AbortSignal.timeout(
+          Math.max(
+            0,
+            Math.ceil(limit - (budget?.ledger.snapshot.elapsedMs ?? 0)),
+          ),
+        );
+  const signal = deadline
+    ? AbortSignal.any(request.signal ? [request.signal, deadline] : [deadline])
+    : request.signal;
+  const result = await provider
+    .generate({
+      ...modelRequest,
+      ...(signal === undefined ? {} : { signal }),
+    })
+    .catch((error: unknown) => {
+      if (deadline?.aborted && !request.signal?.aborted) {
+        throw new BudgetError(BudgetStopReason.TIME);
+      }
+      throw error;
+    });
+  budget?.ledger.settle(result.usage);
+  const exceeded = budget?.ledger.exceeded();
+  if (exceeded) {
+    throw new BudgetError(exceeded);
+  }
+  signal?.throwIfAborted();
   return parseTaskPlan(result.text);
 }
 

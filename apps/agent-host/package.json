@@ -2,6 +2,12 @@
   "name": "@ts-code-agent/agent-host",
   "private": true,
   "type": "module",
+  "exports": {
+    "./code-task": {
+      "types": "./dist/code-task.d.ts",
+      "import": "./dist/code-task.js"
+    }
+  },
   "scripts": {
     "package:macos": "node scripts/package-macos.mjs",
     "desktop": "electron dist/desktop.js",

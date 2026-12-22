@@ -20,6 +20,8 @@ import { MarkdownContent } from './markdown-content.js';
 import './projects.css';
 import { ProjectDialog } from './project-dialog.js';
 import { FileReviewPanel } from './file-review-panel.js';
+import { showWelcome } from './conversation-state.js';
+import { ConversationMap } from './conversation-map.js';
 
 type InputTokens = readonly (number | null)[];
 type ReplyTurn = TaskReplyContext & { inputTokens?: InputTokens };
@@ -52,6 +54,7 @@ interface ConversationState {
   input: string;
   replies: ReplyTurn[];
   sending?: { text: string; id: string; at: number } | undefined;
+  failedSend?: string | undefined;
   busy?: boolean;
   error?: string | undefined;
   errorDetail?: string | undefined;
@@ -276,6 +279,7 @@ function App() {
     input,
     replies,
     sending,
+    failedSend,
     busy,
     error,
     errorDetail,
@@ -312,6 +316,7 @@ function App() {
       error: undefined,
       errorDetail: undefined,
       failedInputTokens: undefined,
+      failedSend: undefined,
       notice: undefined,
     });
     return true;
@@ -835,7 +840,7 @@ function App() {
         }
       }
     } catch (reason) {
-      updateConversation({ input: feedback });
+      updateConversation({ input: feedback, failedSend: feedback });
       showError(reason);
     } finally {
       finishOperation();
@@ -955,7 +960,7 @@ function App() {
         return remaining;
       });
     } catch (reason) {
-      updateConversation({ input: goal });
+      updateConversation({ input: goal, failedSend: goal });
       showError(reason);
     } finally {
       finishOperation();
@@ -971,7 +976,12 @@ function App() {
         .reverse()
         .find((event) => event.id === activeSend.id)?.label
     : undefined;
-  const home = !selection && !sending && replies.length === 0;
+  const home = showWelcome({
+    selection,
+    sending: Boolean(sending),
+    replyCount: replies.length,
+    failedSend,
+  });
   const draft = selection ? feedback : goal;
   const changeDraft = selection ? setFeedback : setGoal;
   const title =
@@ -1411,7 +1421,7 @@ function App() {
               </button>
             </div>
           ))}
-          {error && (
+          {error && !failedSend && (
             <div className="message error" role="alert">
               {errorDetail ? (
                 <>
@@ -1426,7 +1436,9 @@ function App() {
               )}
             </div>
           )}
-          {error && <ModelInputUsage counts={failedInputTokens} />}
+          {error && !failedSend && (
+            <ModelInputUsage counts={failedInputTokens} />
+          )}
           {notice && (
             <p className="message" role="status">
               {notice}
@@ -1558,6 +1570,38 @@ function App() {
                   </div>
                 </>
               )}
+              {failedSend && error && (
+                <>
+                  <p className="user-turn">{failedSend}</p>
+                  <div className="agent-turn agent-failure" role="alert">
+                    <strong>Code Agent · 任务未完成</strong>
+                    <p>
+                      {errorDetail ??
+                        errorMessages[error] ??
+                        '操作失败 · ' + error}
+                    </p>
+                    <p>可修改下方输入或切换模型后重试。</p>
+                    <ModelInputUsage counts={failedInputTokens} />
+                    <div className="failure-actions">
+                      <button
+                        type="button"
+                        disabled={sendDisabled || !draft.trim()}
+                        onClick={() =>
+                          void (selection ? revise() : createTask())
+                        }
+                      >
+                        重试
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActivityOpen(true)}
+                      >
+                        查看运行活动
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
               {task && snapshot && (
                 <section className="review-area">
                   <button
@@ -1584,6 +1628,16 @@ function App() {
             </section>
           )}
         </main>
+        <ConversationMap
+          conversation={conversationRef}
+          thread={threadRef}
+          scope={scope}
+          visible={!home}
+          onNavigate={() => {
+            following.current = false;
+            setShowJump(true);
+          }}
+        />
         {!home && showJump && (
           <button
             type="button"

@@ -11,6 +11,8 @@ export interface CandidateEdit {
   path: string;
   /** Null explicitly removes the path. */
   content: string | null;
+  /** Expected baseline blob, or null when the path must be absent. */
+  expectedBlob?: string | null | undefined;
 }
 
 export function validateCandidateEdits(edits: readonly CandidateEdit[]) {
@@ -19,7 +21,7 @@ export function validateCandidateEdits(edits: readonly CandidateEdit[]) {
   }
   let bytes = 0;
   const paths = new Set<string>();
-  for (const { path, content } of edits) {
+  for (const { path, content, expectedBlob } of edits) {
     if (
       path.includes('\\') ||
       path.includes(':') ||
@@ -37,7 +39,8 @@ export function validateCandidateEdits(edits: readonly CandidateEdit[]) {
             /[ .]$/u.test(part),
         ) ||
       Buffer.byteLength(path) > 4096 ||
-      paths.has(path)
+      paths.has(path) ||
+      (typeof expectedBlob === 'string' && !TREE_OID.test(expectedBlob))
     ) {
       throw new TypeError('Invalid or duplicate candidate path.');
     }
@@ -121,6 +124,7 @@ export async function sealCandidate(
   try {
     const listing = await git(['ls-tree', '-r', '-z', baseTree]);
     const modes = new Map<string, string>();
+    const blobs = new Map<string, string>();
     for (const entry of new TextDecoder('utf-8', { fatal: true })
       .decode(listing)
       .split('\0')) {
@@ -133,6 +137,16 @@ export async function sealCandidate(
         throw new TypeError('Base tree contains an unsupported entry mode.');
       }
       modes.set(path, mode);
+      blobs.set(path, entry.slice(12, entry.indexOf('\t')));
+    }
+
+    for (const { path, expectedBlob } of edits) {
+      if (
+        expectedBlob !== undefined &&
+        expectedBlob !== (blobs.get(path) ?? null)
+      ) {
+        throw new Error(`Candidate baseline conflict: ${path}`);
+      }
     }
 
     const finalPaths = new Set(modes.keys());

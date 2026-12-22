@@ -1,11 +1,29 @@
+import { codeTask } from './commands/code-task.js';
+import { createInterface } from 'node:readline/promises';
 import { ragQuery, type RagQueryOptions } from './commands/rag-query.js';
 import { loadEnv } from './load-env.js';
 import {
   hybridSearchDemo,
   type HybridSearchDemoOptions,
 } from './commands/hybrid-search.js';
-import { readTrace, ETraceReadItemType } from '@ts-code-agent/adapters';
-import { ModelErrorCode } from '@ts-code-agent/core';
+import {
+  connectMcpDemo,
+  FileCheckpointStore,
+  createMcpDemoTool,
+  MCP_DEMO_RESOURCE,
+  MCP_DEMO_PROMPT,
+  MCP_DEMO_TOOL,
+  readTrace,
+  ETraceReadItemType,
+} from '@ts-code-agent/adapters';
+import {
+  ModelErrorCode,
+  ToolExecutor,
+  ToolRegistry,
+  TaskGraph,
+  WorkflowEngine,
+  WorkflowTaskStatus,
+} from '@ts-code-agent/core';
 import { Command, CommanderError } from 'commander';
 import { ContextError, ModelError } from '@ts-code-agent/core';
 import { ZodError } from 'zod';
@@ -54,6 +72,20 @@ configure(
     .option('--memory', '启用当前工作区的跨会话记忆', false)
     .option('--auto-memory', '启用长期记忆并自动保存明确的仓库长期约定', false)
     .option('--workspace <directory>', '只读工具工作区，默认当前目录')
+    .option('--run-max-tokens <count>', '每轮模型 token 预算（含记忆向量化）')
+    .option('--run-max-ms <ms>', '每轮 Agent 运行时间预算')
+    .option(
+      '--run-max-cost-micros <amount>',
+      '每轮 Agent 金额预算，以百万分之一货币单位计',
+    )
+    .option(
+      '--input-price-micros <amount>',
+      '每个输入 token 的价格（含向量化），以百万分之一货币单位计',
+    )
+    .option(
+      '--output-price-micros <amount>',
+      '每个输出 token 的价格，以百万分之一货币单位计',
+    )
     .option('--no-stream', '关闭流式输出，使用完整响应'),
 ).action(
   async (
@@ -63,6 +95,11 @@ configure(
       trace: boolean;
       memory: boolean;
       autoMemory: boolean;
+      runMaxTokens?: string;
+      runMaxMs?: string;
+      runMaxCostMicros?: string;
+      inputPriceMicros?: string;
+      outputPriceMicros?: string;
     },
   ) => {
     const config = readConfig(options);
@@ -76,6 +113,7 @@ configure(
         options.trace,
         options.memory,
         options.autoMemory,
+        options,
       );
     } finally {
       process.once('SIGINT', cancel);
@@ -334,6 +372,151 @@ configure(
           : {}),
       }),
       controller.signal,
+    );
+  },
+);
+
+program
+  .command('mcp-demo')
+  .description('连接本地 MCP 示例并发现工具')
+  .action(async () => {
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(5000),
+    ]);
+    try {
+      const client = await connectMcpDemo(signal);
+      try {
+        const tools = await client.listTools(signal);
+        const registry = new ToolRegistry();
+        registry.register(createMcpDemoTool(client));
+        const result = await new ToolExecutor(registry).execute(
+          MCP_DEMO_TOOL,
+          { format: 'plain' },
+          { signal },
+        );
+        const resource = await client.readResource(MCP_DEMO_RESOURCE, signal);
+        const prompt = await client.getPrompt(MCP_DEMO_PROMPT, signal);
+        process.stdout.write(
+          `${JSON.stringify({ tools, result, resource, prompt }, null, 2)}\n`,
+        );
+        if (!result.success) {
+          process.exitCode = 1;
+        }
+      } finally {
+        await client.close();
+      }
+    } catch (cause) {
+      throw new ModelError(
+        ModelErrorCode.PROTOCOL,
+        '本地 MCP 示例连接或工具发现失败。',
+        { cause },
+      );
+    }
+  });
+
+program
+  .command('workflow-demo')
+  .description('演示工作流依赖、分支与失败')
+  .option('--checkpoint <path>', '保存或加载单进程检查点')
+  .option('--ask-approval', '执行选中分支前请求确认')
+  .action(
+    async ({
+      checkpoint,
+      askApproval,
+    }: {
+      checkpoint?: string;
+      askApproval?: boolean;
+    }) => {
+      const graph = new TaskGraph([
+        { id: 'source', execute: async () => true },
+        {
+          id: 'selected',
+          dependsOn: ['source'],
+          ...(askApproval && {
+            approve: async ({ signal }: { signal: AbortSignal }) => {
+              if (!process.stdin.isTTY) {
+                return false;
+              }
+              const input = createInterface({
+                input: process.stdin,
+                output: process.stderr,
+              });
+              try {
+                return (
+                  (
+                    await input.question('执行示例分支？输入 yes 确认：', {
+                      signal,
+                    })
+                  ).trim() === 'yes'
+                );
+              } finally {
+                input.close();
+              }
+            },
+          }),
+          when: ({ dependencies }) => {
+            const source = dependencies.get('source');
+            return (
+              source?.status === WorkflowTaskStatus.SUCCEEDED &&
+              source.output === true
+            );
+          },
+          execute: async () => {
+            throw new Error('示例任务失败');
+          },
+        },
+        {
+          id: 'other',
+          dependsOn: ['source'],
+          when: () => false,
+          execute: async () => 'unused',
+        },
+        {
+          id: 'dependent',
+          dependsOn: ['selected'],
+          execute: async () => 'unused',
+        },
+      ]);
+      const recovery =
+        checkpoint === undefined
+          ? undefined
+          : {
+              graphKey: askApproval
+                ? 'workflow-demo-approval-v1'
+                : 'workflow-demo-v1',
+              store: new FileCheckpointStore(checkpoint),
+            };
+      const results = await new WorkflowEngine().run(
+        graph,
+        controller.signal,
+        recovery,
+      );
+      process.stdout.write(
+        `${JSON.stringify(Object.fromEntries(results), null, 2)}\n`,
+      );
+    },
+  );
+
+configure(
+  program
+    .command('code-task <goal>')
+    .description('从本地 Git HEAD 生成待审阅的候选 Diff')
+    .option('--workspace <directory>', '工作区 Git 根目录', '.')
+    .option('--trace-tools', '输出工具名和调用结果'),
+).action(
+  async (
+    goal: string,
+    options: ConfigOptions & { workspace: string; traceTools?: boolean },
+  ) => {
+    await codeTask(
+      goal,
+      options.workspace,
+      readConfig(options),
+      controller.signal,
+      ...(options.traceTools === undefined
+        ? [{}]
+        : [{ traceTools: options.traceTools }]),
     );
   },
 );

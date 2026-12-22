@@ -253,108 +253,186 @@ it('reconciles a partial write after restart and applies remaining files only on
   }
 });
 
-it('runs review, failed verification, rework and approved directory delivery through the Host', async () => {
-  writeFileSync(join(path, 'file.txt'), 'base');
-  let proposal = 0;
-  let calls = 0;
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => {
-      calls += 1;
-      const tool_calls =
-        calls % 2
-          ? [
-              {
-                function: {
-                  name: 'propose_candidate_edits',
-                  arguments: {
-                    edits: [
-                      {
-                        path: 'file.txt',
-                        content: ++proposal === 1 ? 'wrong' : 'fixed',
-                      },
-                    ],
+it.each([false, true])(
+  'runs reviewed directory delivery (Git subdirectory: %s)',
+  async (useSubdirectory) => {
+    const root = path;
+    let originalHead: string | undefined;
+    if (useSubdirectory) {
+      execFileSync('git', ['init', '-q', root]);
+      writeFileSync(join(root, 'outside.txt'), 'outside');
+      execFileSync('git', ['-C', root, 'add', 'outside.txt']);
+      execFileSync('git', [
+        '-C',
+        root,
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.test',
+        'commit',
+        '-qm',
+        'fixture',
+      ]);
+      originalHead = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], {
+        encoding: 'utf8',
+      });
+      path = join(root, 'src');
+      mkdirSync(path);
+    }
+    writeFileSync(join(path, 'file.txt'), 'base');
+    let proposal = 0;
+    let calls = 0;
+    const modelInputs: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url, init?: RequestInit) => {
+        modelInputs.push(String(init?.body));
+        calls += 1;
+        const tool_calls =
+          calls % 2
+            ? [
+                {
+                  function: {
+                    name: 'propose_candidate_edits',
+                    arguments: {
+                      edits: [
+                        {
+                          path: 'file.txt',
+                          content:
+                            ++proposal === 1
+                              ? 'wrong'
+                              : proposal === 3
+                                ? 'intermediate'
+                                : 'fixed',
+                        },
+                      ],
+                    },
                   },
                 },
-              },
-            ]
-          : undefined;
-      return Response.json({
-        done: true,
-        message: { role: 'assistant', content: '', tool_calls },
-      });
-    }),
-  );
-  let checks = 0;
-  const host = await createTaskHost(
-    database,
-    configuredTaskRunner(state, {
-      AGENT_UI_WORKSPACE: path,
-    }),
-    {
-      policyId: 'fixture',
-      async check() {
-        return {
-          exitCode: checks++ === 0 ? 1 : 0,
-          elapsedMs: 1,
-          output: 'fixture',
-        };
+              ]
+            : undefined;
+        return Response.json({
+          done: true,
+          message: { role: 'assistant', content: '', tool_calls },
+        });
+      }),
+    );
+    let checks = 0;
+    const host = await createTaskHost(
+      database,
+      configuredTaskRunner(state, {
+        AGENT_UI_WORKSPACE: path,
+      }),
+      {
+        policyId: 'fixture',
+        async check() {
+          return {
+            exitCode: checks++ === 0 ? 1 : 0,
+            elapsedMs: 1,
+            output: 'fixture',
+          };
+        },
       },
-    },
-  );
-  const post = (url: string, body: unknown) =>
-    host.request('POST', url, 'application/json', JSON.stringify(body));
-  try {
-    const created = await post('/api/tasks', { goal: 'Update file.txt' });
-    expect(created.status, created.body).toBe(201);
-    const url = '/api/tasks/' + JSON.parse(created.body).taskId;
-    const read = async () => JSON.parse((await host.request('GET', url)).body);
-    const review = async () => {
-      const { snapshot } = await read();
-      const response = await post(url + '/review', {
-        revision: snapshot.revision,
-        item: snapshot.reviewItemIds[0],
+    );
+    const post = (url: string, body: unknown) =>
+      host.request('POST', url, 'application/json', JSON.stringify(body));
+    try {
+      const created = await post('/api/tasks', { goal: 'Update file.txt' });
+      expect(created.status, created.body).toBe(201);
+      const url = '/api/tasks/' + JSON.parse(created.body).taskId;
+      const read = async () =>
+        JSON.parse((await host.request('GET', url)).body);
+      const review = async () => {
+        const { snapshot } = await read();
+        const response = await post(url + '/review', {
+          revision: snapshot.revision,
+          item: snapshot.reviewItemIds[0],
+        });
+        expect(response.status, response.body).toBe(200);
+      };
+      const verify = async () => {
+        const response = await post(url + '/verify', {
+          revision: (await read()).snapshot.revision,
+        });
+        expect(response.status, response.body).toBe(200);
+      };
+      expect((await read()).workspace).toEqual({
+        path,
+        mode: WorkspaceMode.DIRECTORY,
       });
-      expect(response.status, response.body).toBe(200);
-    };
-    const verify = async () => {
-      const response = await post(url + '/verify', {
+      const unreviewedRevision = (await read()).snapshot.revision;
+      expect(
+        await post(url + '/verify', {
+          revision: unreviewedRevision,
+          argv: ['unapproved-fixture-command'],
+        }),
+      ).toMatchObject({ status: 400 });
+      expect(checks).toBe(0);
+      expect(
+        await post(url + '/approve', {
+          revision: unreviewedRevision,
+          requestId: 'bypass-review',
+        }),
+      ).toMatchObject({ status: 409 });
+      expect(readFileSync(join(path, 'file.txt'), 'utf8')).toBe('base');
+      await review();
+      await verify();
+      const revision = (await read()).snapshot.revision;
+      expect(
+        (await post(url + '/approve', { revision, requestId: 'failed' }))
+          .status,
+      ).toBe(409);
+      expect(
+        await post(url + '/revise', { revision, feedback: 'Fix file.txt' }),
+      ).toMatchObject({ status: 201 });
+      expect(
+        modelInputs.some((input) => input.includes('上一版验证失败')),
+      ).toBe(true);
+      for (let i = 0; i < 2; i++) {
+        expect(
+          await post(url + '/revise', {
+            revision: (await read()).snapshot.revision,
+            feedback: 'Keep the fix',
+          }),
+        ).toMatchObject({ status: 201 });
+      }
+      const beforeLimit = calls;
+      expect(
+        await post(url + '/revise', {
+          revision: (await read()).snapshot.revision,
+          feedback: 'Unexpected extra revision',
+        }),
+      ).toMatchObject({ status: 409 });
+      expect(calls).toBe(beforeLimit);
+      const diff = await host.request('GET', url + '/diff');
+      expect(diff.body).toContain('-base');
+      expect(diff.body).toContain('+fixed');
+      expect(readFileSync(join(path, 'file.txt'), 'utf8')).toBe('base');
+      await review();
+      await verify();
+      const approval = {
         revision: (await read()).snapshot.revision,
+        requestId: 'approved',
+      };
+      expect(await post(url + '/approve', approval)).toMatchObject({
+        status: 200,
       });
-      expect(response.status, response.body).toBe(200);
-    };
-    expect((await read()).workspace).toEqual({
-      path,
-      mode: WorkspaceMode.DIRECTORY,
-    });
-    await review();
-    await verify();
-    const revision = (await read()).snapshot.revision;
-    expect(
-      (await post(url + '/approve', { revision, requestId: 'failed' })).status,
-    ).toBe(409);
-    expect(
-      await post(url + '/revise', { revision, feedback: 'Fix file.txt' }),
-    ).toMatchObject({ status: 201 });
-    const diff = await host.request('GET', url + '/diff');
-    expect(diff.body).toContain('-base');
-    expect(diff.body).toContain('+fixed');
-    expect(readFileSync(join(path, 'file.txt'), 'utf8')).toBe('base');
-    await review();
-    await verify();
-    const approval = {
-      revision: (await read()).snapshot.revision,
-      requestId: 'approved',
-    };
-    expect(await post(url + '/approve', approval)).toMatchObject({
-      status: 200,
-    });
-    expect((await read()).delivery.status).toBe(IntentStatus.PUBLISHED);
-    expect(
-      await post(url + '/approve', { ...approval, requestId: 'duplicate' }),
-    ).toMatchObject({ status: 200 });
-    expect(readFileSync(join(path, 'file.txt'), 'utf8')).toBe('fixed');
-  } finally {
-    await host.close();
-  }
-});
+      expect((await read()).delivery.status).toBe(IntentStatus.PUBLISHED);
+      expect(
+        await post(url + '/approve', { ...approval, requestId: 'duplicate' }),
+      ).toMatchObject({ status: 200 });
+      expect(readFileSync(join(path, 'file.txt'), 'utf8')).toBe('fixed');
+      if (useSubdirectory) {
+        expect(diff.body).not.toContain('outside.txt');
+        expect(readFileSync(join(root, 'outside.txt'), 'utf8')).toBe('outside');
+        expect(
+          execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], {
+            encoding: 'utf8',
+          }),
+        ).toBe(originalHead);
+      }
+    } finally {
+      await host.close();
+    }
+  },
+);

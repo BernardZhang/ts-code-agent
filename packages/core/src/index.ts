@@ -10,6 +10,7 @@ export * from './tools/registry.js';
 export * from './tools/executor.js';
 
 export * from './agent/runner.js';
+export * from './budget/manager.js';
 export * from './context/manager.js';
 export * from './context/errors.js';
 export * from './planning/task-planner.js';
@@ -32,3 +33,8 @@ export * from './retrieval/rerank.js';
 
 export * from './memory/store.js';
 export * from './memory/retrieval.js';
+
+export * from './workflow/engine.js';
+export * from './workflow/checkpoint.js';
+
+export * from './permissions/manager.js';

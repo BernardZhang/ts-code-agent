@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ModelProvider } from '@ts-code-agent/core';
+import { ToolErrorCode, type ModelProvider } from '@ts-code-agent/core';
 import { expect, it } from 'vitest';
 import {
   generateTaskCandidate,
@@ -12,10 +12,13 @@ import {
 
 it.each([
   'baseline',
+  'multi-file',
+  'unapproved-tool',
   'rooted-list',
   'duplicate-proposal',
   'read-only',
   'step-limit',
+  'proposal-at-step-limit',
   'output-limit',
 ])(
   '%s preserves the checkout and returns the expected result',
@@ -26,7 +29,8 @@ it.each([
     try {
       git('init', '-q', '-b', 'main');
       writeFileSync(join(root, 'main.ts'), 'export const limit = 10;\n');
-      git('add', 'main.ts');
+      writeFileSync(join(root, 'limit.test.ts'), 'expect(limit).toBe(10);\n');
+      git('add', 'main.ts', 'limit.test.ts');
       git(
         '-c',
         'user.name=Fixture',
@@ -47,6 +51,71 @@ it.each([
         capabilities: { structuredOutput: false },
         async generate({ messages }) {
           step++;
+          if (scenario === 'unapproved-tool' && step <= 2) {
+            if (step === 2) {
+              expect(messages.at(-1)?.content).toContain(
+                ToolErrorCode.PERMISSION_DENIED,
+              );
+            }
+            return {
+              text: '',
+              usage: {},
+              toolCalls: [
+                step === 1
+                  ? { name: 'unapproved_fixture_tool', arguments: {} }
+                  : {
+                      name: CandidateTool.PROPOSE,
+                      arguments: { edits: [proposedEdit] },
+                    },
+              ],
+            };
+          }
+          if (scenario === 'multi-file' && step <= 2) {
+            if (step === 2) {
+              expect(messages.at(-1)?.content).toContain(
+                'expect(limit).toBe(10)',
+              );
+              expect(messages.at(-1)?.content).toContain('limit = 10');
+            }
+            return {
+              text: '',
+              usage: {},
+              toolCalls: [
+                {
+                  name:
+                    step === 1
+                      ? CandidateTool.READ_BATCH
+                      : CandidateTool.PROPOSE,
+                  arguments:
+                    step === 1
+                      ? { paths: ['main.ts', 'limit.test.ts'] }
+                      : {
+                          edits: [
+                            proposedEdit,
+                            {
+                              path: 'limit.test.ts',
+                              content: 'expect(limit).toBe(20);\n',
+                            },
+                          ],
+                        },
+                },
+              ],
+            };
+          }
+          if (scenario === 'proposal-at-step-limit') {
+            return {
+              text: '',
+              usage: {},
+              toolCalls: [
+                step === 10
+                  ? {
+                      name: CandidateTool.PROPOSE,
+                      arguments: { edits: [proposedEdit] },
+                    }
+                  : { name: CandidateTool.LIST, arguments: {} },
+              ],
+            };
+          }
           if (scenario === 'step-limit') {
             return {
               text: '',
@@ -183,7 +252,14 @@ it.each([
         return;
       }
       const candidate = await result;
-      expect(candidate.files).toEqual(['main.ts']);
+      expect(candidate.files).toEqual(
+        scenario === 'multi-file' ? ['limit.test.ts', 'main.ts'] : ['main.ts'],
+      );
+      if (scenario === 'multi-file') {
+        expect(git('show', candidate.tree + ':limit.test.ts')).toContain(
+          'expect(limit).toBe(20)',
+        );
+      }
       expect(git('show', candidate.tree + ':main.ts')).toContain('limit = 20');
       expect(git('diff', '--', 'main.ts')).toContain(
         '+uncommitted checkout content',

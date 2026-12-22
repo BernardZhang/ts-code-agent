@@ -1,3 +1,4 @@
+import { EXPLORE_REPOSITORY_TOOL_NAME } from '@ts-code-agent/code-agent';
 import { EAgentEventType, ModelErrorCode } from '@ts-code-agent/core';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -379,6 +380,7 @@ describe('session CLI', () => {
           LIST_DIRECTORY_TOOL_NAME,
           READ_FILE_TOOL_NAME,
           SEARCH_CODE_TOOL_NAME,
+          EXPLORE_REPOSITORY_TOOL_NAME,
           GIT_STATUS_TOOL_NAME,
         ]);
         const results = requests[1]?.messages

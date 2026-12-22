@@ -15,6 +15,12 @@ export interface OllamaEmbeddingOptions extends OllamaOptions {
 
 const responseSchema = z.object({
   model: z.string().trim().min(1),
+  prompt_eval_count: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(Number.MAX_SAFE_INTEGER)
+    .optional(),
   embeddings: z.array(z.array(z.number().finite())),
 });
 
@@ -116,7 +122,14 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
           'Embedding 响应的模型、数量、维度或数值不合法。',
         );
       }
-      return parsed.data;
+      const { model, embeddings, prompt_eval_count } = parsed.data;
+      return {
+        model,
+        embeddings,
+        ...(prompt_eval_count === undefined
+          ? {}
+          : { inputTokens: prompt_eval_count }),
+      };
     } catch (cause) {
       if (request.signal?.aborted) {
         throw new ModelError(

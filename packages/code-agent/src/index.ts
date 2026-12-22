@@ -89,3 +89,9 @@ export {
 } from './candidate/review-items.js';
 
 export { runCandidateGit } from './candidate/candidate-git.js';
+
+export * from './tools/repository-explorer.js';
+export {
+  MAX_CANDIDATE_REPAIRS,
+  verifyAndRepairCandidate,
+} from './candidate/verify-and-repair.js';

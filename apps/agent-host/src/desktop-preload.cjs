@@ -1,12 +1,8 @@
-import { contextBridge, ipcRenderer } from 'electron';
+/* global require */
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Electron sandbox preload uses CommonJS.
+const { contextBridge, ipcRenderer } = require('electron');
 
-export interface AgentDesktop {
-  selectWorkspace(): Promise<string | null>;
-  selectProjectFolder(): Promise<string | null>;
-  request(path: string, method: 'GET' | 'POST', body?: any): Promise<any>;
-}
-
-const agentDesktop: AgentDesktop = {
+const agentDesktop = {
   async selectWorkspace() {
     return await ipcRenderer.invoke('agent:select-workspace');
   },

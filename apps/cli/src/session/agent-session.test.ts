@@ -5,8 +5,11 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import {
   AgentRunner,
+  RetrievalMemory,
+  type MemoryStore,
   ContextManager,
   EAgentStatus,
+  BudgetStopReason,
   EAgentEventType,
   ETaskStepStatus,
   EModelEventType,
@@ -50,6 +53,8 @@ function setup(
   supportStream?: boolean,
   registry = new ToolRegistry(),
   generatePlan?: ConstructorParameters<typeof AgentSession>[1]['generatePlan'],
+  budget?: ConstructorParameters<typeof AgentSession>[1]['budget'],
+  memory?: RetrievalMemory,
 ) {
   const generate = vi.fn<ModelProvider['generate']>();
   const stream = vi.fn<ModelProvider['stream']>();
@@ -74,6 +79,8 @@ function setup(
     request: { model: MODEL, contextLength: 8192 },
     systemPrompt: SYSTEM_PROMPT,
     maxSteps,
+    ...(budget === undefined ? {} : { budget }),
+    ...(memory === undefined ? {} : { memory }),
     ...(generatePlan === undefined ? {} : { generatePlan }),
     ...(supportStream === undefined ? {} : { stream: supportStream }),
     ...(contextManager === undefined ? {} : { contextManager }),
@@ -82,7 +89,47 @@ function setup(
 }
 
 describe('AgentSession', () => {
-  it('在下一次请求和下一轮公布成功的仓库工具引用，更换计划后清空', async () => {
+  it('拒绝计划生成后的超预算执行，并为下一轮重置账本', async () => {
+    const estimate = () => ({ input: 1, output: 1 });
+    const { session, generate } = setup(
+      3,
+      undefined,
+      false,
+      undefined,
+      async (goal, _signal, ledger) => {
+        if (!ledger) {
+          throw new Error('缺少单轮账本');
+        }
+        expect(ledger.admit(estimate())).toBeUndefined();
+        ledger.settle({ inputTokens: 1, outputTokens: 1 });
+        return {
+          goal,
+          steps: [
+            { id: 0, description: '读取入口', status: ETaskStepStatus.PENDING },
+          ],
+        };
+      },
+      { maxTokens: 3, estimate },
+    );
+    const before = session.history;
+    await expect(session.startPlan('查看入口')).rejects.toMatchObject({
+      code: BudgetStopReason.TOKENS,
+    });
+    expect(generate).not.toHaveBeenCalled();
+    expect(session.history).toEqual(before);
+    expect(session.plan).toBeUndefined();
+
+    generate.mockResolvedValueOnce({
+      text: '后续回答',
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+    await expect(session.submit('继续')).resolves.toMatchObject({
+      status: EAgentStatus.COMPLETE,
+    });
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it('将成功的仓库工具引用附在后续请求的工具消息上', async () => {
     const registry = new ToolRegistry();
     for (const name of [READ_FILE_TOOL_NAME, LOOKUP_TOOL]) {
       registry.register({
@@ -128,27 +175,116 @@ describe('AgentSession', () => {
     if (finished?.type !== EAgentEventType.TOOL_CALL_FINISHED) {
       throw new Error('缺少工具完成事件');
     }
-    const reference = JSON.stringify({
+    const reference = {
       runId: finished.runId,
       toolCallId: finished.toolCallId,
-      toolName: READ_FILE_TOOL_NAME,
-    });
-    const context = (index: number) =>
-      generate.mock.calls[index]?.[0].messages[0]?.content;
-    expect(context(0)).not.toContain(reference);
-    expect(context(1)).toContain(reference);
-    expect(context(1)).not.toContain('"toolCallId":"1:2"');
-    expect(context(1)).not.toContain('"toolCallId":"1:3"');
-    expect(generate.mock.calls[1]?.[0].messages).toContainEqual({
+    };
+    const context = (index: number) => generate.mock.calls[index]?.[0].messages;
+    const referencedTool = {
       role: EMessageRole.TOOL,
       name: READ_FILE_TOOL_NAME,
+      evidence: reference,
       content: JSON.stringify({ success: true, output: '文件内容' }),
-    });
+    };
+    expect(context(0)).not.toContainEqual(referencedTool);
+    expect(context(1)).toContainEqual(referencedTool);
+    expect(
+      context(1)?.filter(
+        (message) => message.role === EMessageRole.TOOL && message.evidence,
+      ),
+    ).toHaveLength(1);
     expect(session.plan?.steps[0]?.status).toBe(ETaskStepStatus.PENDING);
     await session.submit('继续');
-    expect(context(2)).toContain(reference);
+    expect(context(2)).toContainEqual(referencedTool);
     await session.startPlan('分析测试');
-    expect(context(3)).not.toContain(reference);
+    expect(context(3)?.[0]?.content).not.toContain(finished.runId);
+  });
+
+  it('拒绝已从当前模型上下文裁剪的证据', async () => {
+    const registry = new ToolRegistry();
+    registry.register({
+      name: READ_FILE_TOOL_NAME,
+      description: '测试读取',
+      parameters: {},
+      inputSchema: { safeParse: () => ({ success: true, data: {} }) },
+      execute: async () => '文件内容',
+    });
+    const budget = new ContextManager(
+      { contextWindow: 6, reservedOutputTokens: 0, toolDefinitionTokens: 0 },
+      () => 1,
+    );
+    const { session, generate } = setup(
+      3,
+      budget,
+      false,
+      registry,
+      async (goal) => ({
+        goal,
+        steps: [
+          { id: 0, description: '定位入口', status: ETaskStepStatus.PENDING },
+        ],
+      }),
+    );
+    generate.mockResolvedValueOnce({
+      ...answer(''),
+      toolCalls: [{ name: READ_FILE_TOOL_NAME, arguments: {} }],
+    });
+    let evidence: { runId: string; toolCallId: string } | undefined;
+    generate.mockImplementationOnce(async ({ messages }) => {
+      const tool = messages.find(
+        (message) => message.role === EMessageRole.TOOL,
+      );
+      if (tool?.role !== EMessageRole.TOOL || !tool.evidence) {
+        throw new Error('缺少证据');
+      }
+      evidence = tool.evidence;
+      return answer('已读取');
+    });
+    await session.startPlan('仓库入口');
+    const latest = '继续检查';
+    generate.mockImplementationOnce(async ({ messages }) => {
+      expect(messages.at(-1)?.content).toBe(latest);
+      // Lower the effective remaining capacity for the prior turn by adding a
+      // tool exchange in this turn before trying to use the old reference.
+      return {
+        ...answer(''),
+        toolCalls: [{ name: LOOKUP_TOOL, arguments: {} }],
+      };
+    });
+    generate.mockImplementationOnce(async ({ messages }) => {
+      expect(
+        messages.some(
+          (message) => message.role === EMessageRole.TOOL && message.evidence,
+        ),
+      ).toBe(false);
+      return {
+        ...answer(''),
+        toolCalls: [
+          {
+            name: UPDATE_PLAN_TOOL_NAME,
+            arguments: {
+              operation: EPlanUpdateOperation.SET_STATUS,
+              stepId: 0,
+              status: ETaskStepStatus.COMPLETED,
+              evidence: [evidence],
+            },
+          },
+        ],
+      };
+    });
+    generate.mockImplementationOnce(async ({ messages }) => {
+      expect(messages.at(-1)?.content).toContain(
+        ToolErrorCode.EXECUTION_FAILED,
+      );
+      return answer('需要重新读取');
+    });
+    await session.submit(latest);
+    expect(session.plan?.steps[0]?.status).toBe(ETaskStepStatus.PENDING);
+    expect(
+      session.history.some(
+        (message) => message.role === EMessageRole.TOOL && message.evidence,
+      ),
+    ).toBe(true);
   });
 
   it.each([false, true])(
@@ -812,4 +948,32 @@ describe('AgentSession', () => {
       expect(() => setup(maxSteps)).toThrow(RangeError);
     }
   });
+});
+
+it('shares recall settlement with the next Agent model admission', async () => {
+  const store: MemoryStore = {
+    save: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    search: vi.fn().mockResolvedValue([]),
+  };
+  const embed = vi
+    .fn()
+    .mockResolvedValue({ model: 'embed', embeddings: [[1]], inputTokens: 3 });
+  const memory = new RetrievalMemory(store, { embed }, 'embed', 'scope');
+  const { session, generate } = setup(
+    3,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    { maxTokens: 4, estimate: () => ({ input: 1, output: 1 }) },
+    memory,
+  );
+  await expect(session.submit('a')).rejects.toMatchObject({
+    code: BudgetStopReason.TOKENS,
+  });
+  expect(embed).toHaveBeenCalledTimes(1);
+  expect(store.search).toHaveBeenCalledTimes(1);
+  expect(generate).not.toHaveBeenCalled();
 });
