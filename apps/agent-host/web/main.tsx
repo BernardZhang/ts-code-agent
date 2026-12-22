@@ -412,24 +412,35 @@ function App() {
   const [withdrawing, setWithdrawing] = useState(false);
   const working = busy || !connected;
 
-  function showError(reason: unknown, target = scope) {
-    updateConversation(
-      {
-        error: reason instanceof Error ? reason.message : 'hostError',
-        errorDetail:
-          reason instanceof HostRequestError ? reason.detail : undefined,
-        failedInputTokens:
-          reason instanceof HostRequestError ? reason.inputTokens : undefined,
-      },
-      target,
-    );
-  }
+  const showError = useCallback(
+    (reason: unknown, target = locationRef.current.scope) => {
+      setConversations((current) => {
+        const previous = current[target] ?? emptyConversation;
+        return {
+          ...current,
+          [target]: {
+            ...previous,
+            error: reason instanceof Error ? reason.message : 'hostError',
+            errorDetail:
+              reason instanceof HostRequestError ? reason.detail : undefined,
+            failedInputTokens:
+              reason instanceof HostRequestError
+                ? reason.inputTokens
+                : undefined,
+          },
+        };
+      });
+    },
+    [],
+  );
 
   async function readTask(id: string) {
     return { details: (await (await response('/tasks/' + id)).json()) as Task };
   }
 
+  const initialDraftIdRef = useRef(selectedDraftId);
   useEffect(() => {
+    const initialScope = locationRef.current.scope;
     void connect().then(
       ({
         taskIds,
@@ -446,16 +457,20 @@ function App() {
         setCanVerify(canVerify);
         setTasks(tasks);
         if (
-          locationRef.current.scope === scope &&
+          locationRef.current.scope === initialScope &&
           taskIds[0] &&
-          !runningScopes.current.has(scope)
+          !runningScopes.current.has(initialScope)
         ) {
-          setLocation(taskIds[0], tasks[0]?.projectId ?? '', selectedDraftId);
+          setLocation(
+            taskIds[0],
+            tasks[0]?.projectId ?? '',
+            initialDraftIdRef.current,
+          );
         }
       },
       showError,
     );
-  }, []);
+  }, [showError]);
 
   useEffect(() => {
     let active = true;
@@ -476,7 +491,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [showError]);
 
   useEffect(() => {
     let active = true;
@@ -505,7 +520,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [selection]);
+  }, [selection, showError]);
 
   useEffect(() => {
     if (!startup) {
@@ -623,7 +638,7 @@ function App() {
       source?.close();
       clearTimeout(timer);
     };
-  }, []);
+  }, [showError]);
 
   async function cancelRun(id: string) {
     try {

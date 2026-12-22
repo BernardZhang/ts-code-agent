@@ -5,5 +5,5 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "noEmit": true
   },
-  "include": ["web/**/*.tsx"]
+  "include": ["web/**/*.ts", "web/**/*.tsx"]
 }

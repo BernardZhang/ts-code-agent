@@ -14,7 +14,11 @@ import {
   loadDesktopWorkspace,
   saveDesktopWorkspace,
 } from './desktop-workspace.js';
-import { DESKTOP_PAGE, resolveDesktopPage } from './desktop-dev.js';
+import {
+  DESKTOP_PAGE,
+  resolveDesktopPage,
+  resolveDesktopPreloadPath,
+} from './desktop-dev.js';
 import { startDesktopHost } from './desktop-host-client.js';
 
 const SCHEME = 'agent-ui';
@@ -101,11 +105,7 @@ async function launch() {
       minWidth: 720,
       minHeight: 540,
       webPreferences: {
-        preload: fileURLToPath(
-          isDevelopment
-            ? new URL('./desktop-preload.cjs', import.meta.url)
-            : new URL('../dist/preload/index.cjs', import.meta.url),
-        ),
+        preload: resolveDesktopPreloadPath(import.meta.url),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,

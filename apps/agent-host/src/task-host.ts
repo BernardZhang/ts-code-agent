@@ -33,7 +33,12 @@ import {
   recoverValidationContainer,
   type CandidateVerifier,
 } from './isolated-validation.js';
-import { VERIFY_CHECK, verifyTask } from './verify-task.js';
+import {
+  VerificationFailureKind,
+  VerificationTaskError,
+  VERIFY_CHECK,
+  verifyTask,
+} from './verify-task.js';
 import { RunActivity } from './run-activity.js';
 import { configuredTaskRunner, type RunTask } from './run-task.js';
 import {
@@ -780,6 +785,7 @@ export async function createTaskHost(
       const signal = AbortSignal.any([controller.signal, shutdown.signal]);
       const id = activity.begin('隔离验证 · ' + taskId, controller);
       let completed = false;
+      let failureDetail: string | undefined;
       try {
         const evidence = await verifyTask(
           tasks,
@@ -794,6 +800,21 @@ export async function createTaskHost(
           evidence ?? { code: 'staleRevision' },
         );
       } catch (error) {
+        if (error instanceof VerificationTaskError) {
+          if (error.kind === VerificationFailureKind.CANCELLED) {
+            failureDetail = '已取消隔离验证。';
+            return json(422, {
+              code: 'verificationCancelled',
+              detail: failureDetail,
+            });
+          }
+          failureDetail =
+            '隔离验证未能完成。请检查本地 Docker 环境和验证配置。';
+          return json(422, {
+            code: 'verificationFailed',
+            detail: failureDetail,
+          });
+        }
         if (
           error instanceof Error &&
           (error.message === 'Verification revision or policy is invalid.' ||
@@ -804,7 +825,7 @@ export async function createTaskHost(
         }
         throw error;
       } finally {
-        activity.finish(id, completed);
+        activity.finish(id, completed, failureDetail);
       }
     }
     if (method === 'POST' && (action === 'approve' || action === 'review')) {

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -85,6 +85,190 @@ export interface CheckEvidence {
 const RESOURCE_LABEL = 'dev.tscodeagent.validation-attempt';
 const DOCKER_ID = /^[a-f0-9]{64}$/u;
 const CLEANUP_OPTIONS = { timeout: 10_000, maxBuffer: 64 * 1024 };
+export const ATTACH_OUTPUT_LIMIT = 64 * 1024;
+
+export interface BoundedAttachResult {
+  exitCode: number;
+  readyMarkerMatched: boolean;
+  output: Buffer;
+}
+
+export function runBoundedAttach(
+  file: string,
+  args: string[],
+  options: {
+    timeout: number;
+    input?: Buffer;
+    signal?: AbortSignal;
+    readyMarker: Buffer;
+    maxOutputBytes?: number;
+    env?: NodeJS.ProcessEnv;
+  },
+): Promise<BoundedAttachResult> {
+  const maxOutputBytes = options.maxOutputBytes ?? ATTACH_OUTPUT_LIMIT;
+  return new Promise((resolve, reject) => {
+    if (options.signal?.aborted) {
+      reject(
+        options.signal.reason ??
+          new DOMException('The operation was aborted.', 'AbortError'),
+      );
+      return;
+    }
+
+    const child = spawn(file, args, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: options.env ?? {
+        PATH: '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin',
+        LC_ALL: 'C',
+      },
+    });
+
+    const markerLength = options.readyMarker.length;
+    const markerPrefix = Buffer.allocUnsafe(markerLength);
+    let markerOffset = 0;
+    let markerDecided = markerLength === 0;
+    let readyMarkerMatched = markerLength === 0;
+
+    const stdoutChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    const stderrChunks: Buffer[] = [];
+    let stderrBytes = 0;
+
+    let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const terminate = () => {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGTERM');
+        killTimer ??= setTimeout(() => {
+          if (child.exitCode === null && child.signalCode === null) {
+            child.kill('SIGKILL');
+          }
+        }, 1_000);
+        killTimer.unref();
+      }
+    };
+
+    const cleanup = () => {
+      clearTimeout(timeoutTimer);
+      if (killTimer) {
+        clearTimeout(killTimer);
+        killTimer = undefined;
+      }
+      options.signal?.removeEventListener('abort', onAbort);
+    };
+
+    const fail = (error: unknown) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+
+    const onAbort = () => {
+      terminate();
+      fail(
+        options.signal?.reason ??
+          new DOMException('The operation was aborted.', 'AbortError'),
+      );
+    };
+
+    const timeoutTimer = setTimeout(() => {
+      terminate();
+      fail(new Error('Isolated verification timed out.'));
+    }, options.timeout);
+    timeoutTimer.unref();
+
+    options.signal?.addEventListener('abort', onAbort, { once: true });
+
+    const appendStdout = (chunk: Buffer) => {
+      if (chunk.length === 0 || stdoutBytes >= maxOutputBytes) {
+        return;
+      }
+      const remaining = maxOutputBytes - stdoutBytes;
+      const slice =
+        chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+      stdoutChunks.push(slice);
+      stdoutBytes += slice.length;
+    };
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (!markerDecided) {
+        const needed = markerLength - markerOffset;
+        const take = Math.min(needed, chunk.length);
+        chunk.copy(markerPrefix, markerOffset, 0, take);
+        markerOffset += take;
+        if (markerOffset < markerLength) {
+          return;
+        }
+        markerDecided = true;
+        readyMarkerMatched = markerPrefix.equals(options.readyMarker);
+        if (readyMarkerMatched && take < chunk.length) {
+          appendStdout(chunk.subarray(take));
+        }
+        return;
+      }
+      if (readyMarkerMatched) {
+        appendStdout(chunk);
+      }
+    });
+
+    child.stderr.on('data', (chunk: Buffer) => {
+      if (chunk.length === 0 || stderrBytes >= maxOutputBytes) {
+        return;
+      }
+      const remaining = maxOutputBytes - stderrBytes;
+      const slice =
+        chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+      stderrChunks.push(slice);
+      stderrBytes += slice.length;
+    });
+
+    child.stdin.on('error', (error) => {
+      if (!('code' in error) || error.code !== 'EPIPE') {
+        terminate();
+        fail(error);
+      }
+    });
+    child.stdin.end(options.input);
+
+    child.once('error', (error) => {
+      fail(error);
+    });
+
+    child.once('close', (code, termSignal) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      if (termSignal !== null || code === null) {
+        reject(
+          new Error(
+            `Isolated verification exited unexpectedly (${termSignal ?? 'unknown'}).`,
+          ),
+        );
+        return;
+      }
+      const stdoutBuffer = Buffer.concat(stdoutChunks, stdoutBytes);
+      const stderrRemaining = Math.max(0, maxOutputBytes - stdoutBuffer.length);
+      const stderrBuffer =
+        stderrRemaining > 0
+          ? Buffer.concat(stderrChunks, stderrBytes).subarray(
+              0,
+              stderrRemaining,
+            )
+          : Buffer.alloc(0);
+      resolve({
+        exitCode: code,
+        readyMarkerMatched,
+        output: Buffer.concat([stdoutBuffer, stderrBuffer]),
+      });
+    });
+  });
+}
 
 function containerName(id: string) {
   return 'agent-ui-verify-' + z.uuid().parse(id);
@@ -254,11 +438,24 @@ export function createCandidateVerifier(
         if (created.exitCode !== 0) {
           throw new Error('Isolated container creation failed.');
         }
-        const run = await docker(['start', '--attach', '--interactive', name], {
-          ...setup,
-          timeout: 60_000,
-          input: archive.stdout,
-        });
+        const run = await runBoundedAttach(
+          'docker',
+          [
+            '--host',
+            'unix://' + config.socket,
+            'start',
+            '--attach',
+            '--interactive',
+            name,
+          ],
+          {
+            timeout: 60_000,
+            input: archive.stdout,
+            ...(signal ? { signal } : {}),
+            readyMarker,
+            maxOutputBytes: ATTACH_OUTPUT_LIMIT,
+          },
+        );
         const inspected = await docker(
           [
             'inspect',
@@ -280,18 +477,13 @@ export function createCandidateVerifier(
         if (exitCode === 0 && run.exitCode !== 0) {
           throw new Error('Container attachment failed.');
         }
-        if (!run.stdout.subarray(0, readyMarker.length).equals(readyMarker)) {
+        if (!run.readyMarkerMatched) {
           throw new Error('Isolated verification setup failed.');
         }
         return {
           exitCode,
           elapsedMs: Math.round(performance.now() - started),
-          output: Buffer.concat([
-            run.stdout.subarray(readyMarker.length),
-            run.stderr,
-          ])
-            .subarray(0, 64 * 1024)
-            .toString('utf8'),
+          output: run.output.toString('utf8'),
         };
       } finally {
         try {
