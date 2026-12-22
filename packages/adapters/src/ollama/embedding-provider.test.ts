@@ -128,3 +128,22 @@ it('区分请求期间的取消和超时', async () => {
     code: ModelErrorCode.CANCELLED,
   });
 });
+
+it('maps reported embedding prompt tokens', async () => {
+  const provider = new OllamaEmbeddingProvider({
+    baseUrl: 'http://localhost:11434',
+    timeoutMs: 1000,
+    dimensions: 2,
+    fetch: vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        model: 'test',
+        embeddings: [
+          [1, 0],
+          [0, 1],
+        ],
+        prompt_eval_count: 7,
+      }),
+    ),
+  });
+  expect(await provider.embed(request)).toMatchObject({ inputTokens: 7 });
+});

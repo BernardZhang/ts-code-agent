@@ -429,6 +429,8 @@ Core/context 定义 MessageTokenEstimator、ContextManager、ContextError 及错
 
 Adapters/context 提供 UTF-8 JSON 字节数加固定开销的启发式估算；CLI 装配模型配置容量、工具定义成本和 1024 输出预留。预留仅参与本地预算，未作为 Provider 输出硬上限。
 
+#29 的旧轮次摘录只从结构化工具结果保留短标量；自由文本工具正文不进入系统摘录。摘录仍是不可信的历史提示，真实模型可能忽略失败原因或猜测不存在的状态，不能替代重新调用工具。质量对照与剩余验收见[Issue #29 核对](learning/issue-29-acceptance.md)。
+
 Runner 每轮将裁剪结果传入独立模型请求，后续回答和工具结果追加到完整历史。context-demo 将最新演示计划作为 system 保留；plan-demo 使用 JSON Schema 与 Zod 生成并校验初始计划。当前无计划自动执行、轮内压缩、摘要或持久化逐轮请求快照。细节与验证见 docs/learning/day-04.md。
 
 ### 原 Issue #6 的阶段 A 集成安排
@@ -622,3 +624,7 @@ Core 的 `MemoryStore` 定义保存、更新、删除和向量搜索。CLI 装�
 默认写入来自终端记忆命令。`--auto-memory` 在正常对话成功后从当轮用户输入匹配单行
 仓库长期约定，并通过同一个 `RetrievalMemory` 保存。内容哈希用于去重，写入结果单独报告。
 写入失败时保留已经完成的会话历史。
+
+### Issue #29 · 记忆访问预算
+
+CLI 为显式启用预算的每轮会话创建账本，记忆召回、计划生成、Runner 和自动保存共享；手动记忆操作独立创建。Core RetrievalMemory 在向量化前按 UTF-8 字节估算输入，结算 Provider 报告的实际输入 token 及零输出 token，未知或超限拒绝后续存储访问。Adapter 将 Ollama 的 prompt_eval_count 映射为可选 inputTokens。每次向量化消耗一步；同一显式输入单价用于生成和向量化。数据库本身不按 token 计价；会话截止信号覆盖数据库等待。

@@ -5,6 +5,8 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import {
   AgentRunner,
+  RetrievalMemory,
+  type MemoryStore,
   ContextManager,
   EAgentStatus,
   BudgetStopReason,
@@ -52,6 +54,7 @@ function setup(
   registry = new ToolRegistry(),
   generatePlan?: ConstructorParameters<typeof AgentSession>[1]['generatePlan'],
   budget?: ConstructorParameters<typeof AgentSession>[1]['budget'],
+  memory?: RetrievalMemory,
 ) {
   const generate = vi.fn<ModelProvider['generate']>();
   const stream = vi.fn<ModelProvider['stream']>();
@@ -77,6 +80,7 @@ function setup(
     systemPrompt: SYSTEM_PROMPT,
     maxSteps,
     ...(budget === undefined ? {} : { budget }),
+    ...(memory === undefined ? {} : { memory }),
     ...(generatePlan === undefined ? {} : { generatePlan }),
     ...(supportStream === undefined ? {} : { stream: supportStream }),
     ...(contextManager === undefined ? {} : { contextManager }),
@@ -944,4 +948,32 @@ describe('AgentSession', () => {
       expect(() => setup(maxSteps)).toThrow(RangeError);
     }
   });
+});
+
+it('shares recall settlement with the next Agent model admission', async () => {
+  const store: MemoryStore = {
+    save: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    search: vi.fn().mockResolvedValue([]),
+  };
+  const embed = vi
+    .fn()
+    .mockResolvedValue({ model: 'embed', embeddings: [[1]], inputTokens: 3 });
+  const memory = new RetrievalMemory(store, { embed }, 'embed', 'scope');
+  const { session, generate } = setup(
+    3,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    { maxTokens: 4, estimate: () => ({ input: 1, output: 1 }) },
+    memory,
+  );
+  await expect(session.submit('a')).rejects.toMatchObject({
+    code: BudgetStopReason.TOKENS,
+  });
+  expect(embed).toHaveBeenCalledTimes(1);
+  expect(store.search).toHaveBeenCalledTimes(1);
+  expect(generate).not.toHaveBeenCalled();
 });

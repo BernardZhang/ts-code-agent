@@ -72,7 +72,7 @@ configure(
     .option('--memory', '启用当前工作区的跨会话记忆', false)
     .option('--auto-memory', '启用长期记忆并自动保存明确的仓库长期约定', false)
     .option('--workspace <directory>', '只读工具工作区，默认当前目录')
-    .option('--run-max-tokens <count>', '每轮 Agent 模型 token 预算')
+    .option('--run-max-tokens <count>', '每轮模型 token 预算（含记忆向量化）')
     .option('--run-max-ms <ms>', '每轮 Agent 运行时间预算')
     .option(
       '--run-max-cost-micros <amount>',
@@ -80,7 +80,7 @@ configure(
     )
     .option(
       '--input-price-micros <amount>',
-      '每个输入 token 的价格，以百万分之一货币单位计',
+      '每个输入 token 的价格（含向量化），以百万分之一货币单位计',
     )
     .option(
       '--output-price-micros <amount>',

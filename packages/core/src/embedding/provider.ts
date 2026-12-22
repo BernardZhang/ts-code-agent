@@ -13,6 +13,7 @@ export interface EmbeddingResult {
    * 同次结果的维度必须一致，所有分量必须为有限数值。
    * 具体 Provider 在外部响应边界完成校验，失败时拒绝整个请求。
    */
+  readonly inputTokens?: number;
   readonly embeddings: readonly (readonly number[])[];
 }
 

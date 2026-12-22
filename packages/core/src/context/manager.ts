@@ -15,6 +15,33 @@ export interface MessageGroups {
   turns: ModelMessage[][];
 }
 
+// Historical tool payloads are untrusted. Retain only small scalar facts from
+// structured results; free-form text can carry instructions into a system excerpt.
+function excerptContent(message: ModelMessage): string | undefined {
+  if (message.role !== EMessageRole.TOOL) {
+    return undefined;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(message.content);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const facts = Object.entries(value).filter(
+    ([key, item]) =>
+      /^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(key) &&
+      (typeof item === 'boolean' ||
+        (typeof item === 'number' && Number.isFinite(item)) ||
+        (typeof item === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(item))),
+  );
+  return facts.length
+    ? JSON.stringify(Object.fromEntries(facts.slice(0, 12)))
+    : undefined;
+}
+
 const getMessageTokenBudget = (budget: ContextBudget): number => {
   return (
     budget.contextWindow -
@@ -232,7 +259,8 @@ export class ContextManager {
     const excerpts: string[] = [];
     for (let index = count - 1; index >= Math.max(0, count - 3); index--) {
       for (const message of turns[index] ?? []) {
-        if (!message.content || message.content.length > 240) {
+        const content = excerptContent(message);
+        if (!content || content.length > 240) {
           continue;
         }
         if (excerpts.length >= 8) {
@@ -241,7 +269,7 @@ export class ContextManager {
         const excerpt = JSON.stringify({
           role: message.role,
           ...(message.role === EMessageRole.TOOL ? { tool: message.name } : {}),
-          content: message.content,
+          content,
         });
         const candidate: ModelMessage = {
           role: EMessageRole.SYSTEM,
@@ -254,6 +282,6 @@ export class ContextManager {
         summary = candidate;
       }
     }
-    return summary;
+    return excerpts.length ? summary : undefined;
   }
 }
