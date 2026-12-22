@@ -2,15 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { openHostState } from './host-state-db.js';
+import { ActivityStatus } from './ui-contract.js';
 
-export enum ActivityStatus {
-  RUNNING = 'running',
-  STOPPING = 'stopping',
-  COMPLETED = 'completed',
-  FAILED = 'failed',
-  CANCELLED = 'cancelled',
-  INTERRUPTED = 'interrupted',
-}
+export { ActivityStatus };
 
 const rowSchema = z.strictObject({
   seq: z.number().int(),

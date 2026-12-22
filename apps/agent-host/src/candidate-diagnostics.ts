@@ -10,6 +10,7 @@ import {
   ModelErrorCode,
 } from '@ts-code-agent/core';
 import { WorkspaceSnapshotError } from './run-task.js';
+import { HostErrorCode } from './ui-contract.js';
 import { WorkspaceAccessError } from './workspace.js';
 
 interface Failure {
@@ -36,35 +37,35 @@ const generationDetails = {
 
 const modelFailures: Record<ModelErrorCode, Failure> = {
   [ModelErrorCode.CANCELLED]: {
-    code: 'candidateGenerationCancelled',
+    code: HostErrorCode.CANDIDATE_GENERATION_CANCELLED,
     detail: '候选运行已取消。',
   },
   [ModelErrorCode.TIMEOUT]: {
-    code: 'candidateModelTimeout',
+    code: HostErrorCode.CANDIDATE_MODEL_TIMEOUT,
     detail: '等待 Ollama 响应超时。可重试或换一个响应更快的模型。',
   },
   [ModelErrorCode.NETWORK]: {
-    code: 'candidateModelNetwork',
+    code: HostErrorCode.CANDIDATE_MODEL_NETWORK,
     detail: '无法连接或读取 Ollama 服务。请检查服务是否运行。',
   },
   [ModelErrorCode.HTTP]: {
-    code: 'candidateModelHttp',
+    code: HostErrorCode.CANDIDATE_MODEL_HTTP,
     detail: 'Ollama 拒绝了模型请求。请检查所选模型及服务状态。',
   },
   [ModelErrorCode.PROTOCOL]: {
-    code: 'candidateModelProtocol',
+    code: HostErrorCode.CANDIDATE_MODEL_PROTOCOL,
     detail: 'Ollama 返回了不完整或不符合协议的响应。',
   },
   [ModelErrorCode.JSON]: {
-    code: 'candidateModelProtocol',
+    code: HostErrorCode.CANDIDATE_MODEL_PROTOCOL,
     detail: '模型返回了无法解析的数据。',
   },
   [ModelErrorCode.VALIDATION]: {
-    code: 'candidateModelProtocol',
+    code: HostErrorCode.CANDIDATE_MODEL_PROTOCOL,
     detail: '模型响应未通过协议校验。',
   },
   [ModelErrorCode.UNSUPPORTED]: {
-    code: 'candidateModelUnsupported',
+    code: HostErrorCode.CANDIDATE_MODEL_UNSUPPORTED,
     detail: '当前模型或服务不支持这次请求需要的能力。',
   },
 };
@@ -89,31 +90,31 @@ export function diagnoseCandidateFailure(
   if (error instanceof ContextError) {
     return error.code === EContextErrorCode.BUDGET_EXCEEDED
       ? {
-          code: 'candidateContextLimit',
+          code: HostErrorCode.CANDIDATE_CONTEXT_LIMIT,
           detail:
             '输入和工具结果超过模型上下文预算。请缩小任务范围或增大上下文。',
         }
       : {
-          code: 'candidateContextInvalid',
+          code: HostErrorCode.CANDIDATE_CONTEXT_INVALID,
           detail:
             '任务上下文无法构建。请检查 Host 的上下文配置或重新发起任务。',
         };
   }
   if (error instanceof WorkspaceAccessError) {
     return {
-      code: 'workspaceAccessFailed',
+      code: HostErrorCode.WORKSPACE_ACCESS_FAILED,
       detail: '所选工作目录已被替换或无法访问，请重新选择。',
     };
   }
   if (error instanceof WorkspaceSnapshotError) {
     return {
-      code: 'workspaceSnapshotFailed',
+      code: HostErrorCode.WORKSPACE_SNAPSHOT_FAILED,
       detail: '无法创建目录快照。请检查访问权限、文件大小和文件数量。',
     };
   }
   if (error instanceof CandidateProposalMissing) {
     return {
-      code: 'candidateProposalMissing',
+      code: HostErrorCode.CANDIDATE_PROPOSAL_MISSING,
       detail: '模型结束了任务，但没有提交可审阅的文件改动。',
     };
   }
@@ -129,7 +130,7 @@ export function diagnoseCandidateFailure(
     };
   }
   return {
-    code: 'candidateGenerationFailed',
+    code: HostErrorCode.CANDIDATE_GENERATION_FAILED,
     detail: '候选生成遇到未分类的内部错误。请查看运行活动中的最后一步。',
   };
 }

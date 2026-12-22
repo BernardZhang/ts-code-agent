@@ -5,6 +5,7 @@ import {
   ChangeKind,
   HOST_REQUEST_BODY_LIMIT,
   TASK_REPLY_CONTEXT_LIMIT,
+  type AgentDesktop,
   type TaskReplyContext,
   WorkspaceMode,
   type CandidateFiles,
@@ -13,7 +14,7 @@ import {
   type FilePreview,
   type Workspace,
   type WorkspaceFiles,
-} from '../src/workspace-contract.js';
+} from '../src/ui-contract.js';
 import './workbench.css';
 import './chat.css';
 import { MarkdownContent } from './markdown-content.js';
@@ -135,15 +136,7 @@ const errorMessages: Readonly<Record<string, string>> = {
 
 declare global {
   interface Window {
-    agentDesktop?: {
-      selectWorkspace(): Promise<string | null>;
-      selectProjectFolder(): Promise<string | null>;
-      request(
-        path: string,
-        method: string,
-        body?: string,
-      ): Promise<{ status: number; body: string }>;
-    };
+    agentDesktop?: AgentDesktop;
   }
 }
 const desktop = window.agentDesktop;
@@ -162,7 +155,7 @@ async function response(path: string, init?: RequestInit) {
   const reply = desktop
     ? await desktop.request(
         path,
-        init?.method ?? 'GET',
+        init?.method === 'POST' ? 'POST' : 'GET',
         typeof init?.body === 'string' ? init.body : undefined,
       )
     : undefined;

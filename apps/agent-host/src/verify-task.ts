@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { CandidateVerifier } from './isolated-validation.js';
 import type { TaskStateStore } from './task-state.js';
+import { VERIFY_CHECK } from './ui-contract.js';
 
-export const VERIFY_CHECK = 'isolated-validation';
+export { VERIFY_CHECK };
 
 export enum VerificationFailureKind {
   CANCELLED = 'cancelled',

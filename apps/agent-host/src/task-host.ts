@@ -5,8 +5,9 @@ import { checkedPath, validateRoot } from './directory-path.js';
 import type { ReadModelCatalog } from './model-catalog.js';
 import {
   HOST_REQUEST_BODY_LIMIT,
+  HostErrorCode,
   TASK_REPLY_CONTEXT_LIMIT,
-} from './workspace-contract.js';
+} from './ui-contract.js';
 import {
   readWorkspacePreview,
   summarizeCandidateFiles,
@@ -200,10 +201,10 @@ export async function createTaskHost(
     try {
       const { models } = await readModelCatalog(shutdown.signal);
       if (!models.includes(model)) {
-        return json(409, { code: 'ollamaModelUnavailable' });
+        return json(409, { code: HostErrorCode.OLLAMA_MODEL_UNAVAILABLE });
       }
     } catch {
-      return json(503, { code: 'ollamaModelsUnavailable' });
+      return json(503, { code: HostErrorCode.OLLAMA_MODELS_UNAVAILABLE });
     }
     return undefined;
   }
@@ -242,7 +243,7 @@ export async function createTaskHost(
       try {
         return json(200, await readModelCatalog(shutdown.signal));
       } catch {
-        return json(503, { code: 'ollamaModelsUnavailable' });
+        return json(503, { code: HostErrorCode.OLLAMA_MODELS_UNAVAILABLE });
       }
     }
     if (method === 'GET' && path === '/api/activity') {
@@ -250,11 +251,11 @@ export async function createTaskHost(
     }
     if (method === 'POST' && path === '/api/activity/cancel') {
       if (contentType !== 'application/json') {
-        return json(415, { code: 'jsonRequired' });
+        return json(415, { code: HostErrorCode.JSON_REQUIRED });
       }
       const input = parseBody(body, z.strictObject({ id: z.uuid() }));
       if (!input || !activity.cancel(input.id)) {
-        return json(409, { code: 'runNotActive' });
+        return json(409, { code: HostErrorCode.RUN_NOT_ACTIVE });
       }
       return json(202, { accepted: true });
     }
@@ -272,7 +273,7 @@ export async function createTaskHost(
         }),
       );
       if (contentType !== 'application/json' || !input) {
-        return json(400, { code: 'invalidProject' });
+        return json(400, { code: HostErrorCode.INVALID_PROJECT });
       }
       const current = input.picked
         ? readPickedProjectWorkspace?.()
@@ -282,7 +283,7 @@ export async function createTaskHost(
         current instanceof WorkspaceAccessError ||
         current.path !== input.workspace
       ) {
-        return json(409, { code: 'workspaceChanged' });
+        return json(409, { code: HostErrorCode.WORKSPACE_CHANGED });
       }
       try {
         validateRoot(current);
@@ -298,7 +299,7 @@ export async function createTaskHost(
           selected.path !== requested ||
           (fromState !== '..' && !fromState.startsWith('..' + sep))
         ) {
-          return json(422, { code: 'workspaceAccessFailed' });
+          return json(422, { code: HostErrorCode.WORKSPACE_ACCESS_FAILED });
         }
         validateRoot(current);
         return json(
@@ -306,7 +307,7 @@ export async function createTaskHost(
           publicProject(tasks.createProject(input.name, selected)),
         );
       } catch {
-        return json(422, { code: 'workspaceAccessFailed' });
+        return json(422, { code: HostErrorCode.WORKSPACE_ACCESS_FAILED });
       }
     }
     const projectFiles = /^\/api\/projects\/([0-9a-f-]{36})\/files$/u.exec(
@@ -317,10 +318,10 @@ export async function createTaskHost(
         ? tasks.project(projectFiles)?.workspace
         : workspace?.();
       if (!selected) {
-        return json(404, { code: 'workspaceNotConfigured' });
+        return json(404, { code: HostErrorCode.WORKSPACE_NOT_CONFIGURED });
       }
       if (selected instanceof WorkspaceAccessError) {
-        return json(422, { code: 'workspaceAccessFailed' });
+        return json(422, { code: HostErrorCode.WORKSPACE_ACCESS_FAILED });
       }
       try {
         return json(
@@ -328,7 +329,7 @@ export async function createTaskHost(
           await listWorkspaceFiles(selected, databasePath, shutdown.signal),
         );
       } catch {
-        return json(422, { code: 'workspaceAccessFailed' });
+        return json(422, { code: HostErrorCode.WORKSPACE_ACCESS_FAILED });
       }
     }
     if (method === 'POST' && path === '/api/workspace/preview') {
@@ -341,7 +342,7 @@ export async function createTaskHost(
         }),
       );
       if (contentType !== 'application/json' || !input) {
-        return json(400, { code: 'invalidPreviewPath' });
+        return json(400, { code: HostErrorCode.INVALID_PREVIEW_PATH });
       }
       const selected = input.projectId
         ? tasks.project(input.projectId)?.workspace
@@ -351,7 +352,7 @@ export async function createTaskHost(
         selected instanceof WorkspaceAccessError ||
         selected.path !== input.workspace
       ) {
-        return json(409, { code: 'workspaceChanged' });
+        return json(409, { code: HostErrorCode.WORKSPACE_CHANGED });
       }
       try {
         return json(
@@ -359,7 +360,7 @@ export async function createTaskHost(
           await readWorkspacePreview(selected, databasePath, input.path),
         );
       } catch {
-        return json(422, { code: 'workspaceAccessFailed' });
+        return json(422, { code: HostErrorCode.WORKSPACE_ACCESS_FAILED });
       }
     }
     if (method === 'GET' && path === '/api/tasks') {
@@ -383,7 +384,7 @@ export async function createTaskHost(
     }
     if (method === 'POST' && path === '/api/tasks') {
       if (contentType !== 'application/json') {
-        return json(415, { code: 'jsonRequired' });
+        return json(415, { code: HostErrorCode.JSON_REQUIRED });
       }
       const input = parseBody(
         body,
@@ -396,17 +397,17 @@ export async function createTaskHost(
         }),
       );
       if (!input) {
-        return json(400, { code: 'invalidTask' });
+        return json(400, { code: HostErrorCode.INVALID_TASK });
       }
       const project = input.projectId
         ? tasks.project(input.projectId)
         : undefined;
       if (input.projectId && !project) {
-        return json(404, { code: 'projectNotFound' });
+        return json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
       }
       const run = project ? projectRunner(project) : readDefaultRunner();
       if (!run) {
-        return json(503, { code: 'workspaceNotConfigured' });
+        return json(503, { code: HostErrorCode.WORKSPACE_NOT_CONFIGURED });
       }
 
       const modelError = await validateSelectedModel(input.model);
@@ -478,7 +479,7 @@ export async function createTaskHost(
     const taskId = match?.[1] ?? historical?.[1];
     const action = match?.[2];
     if (!taskId) {
-      return json(404, { code: 'routeNotFound' });
+      return json(404, { code: HostErrorCode.ROUTE_NOT_FOUND });
     }
 
     const project = tasks.projectForTask(taskId);
@@ -486,7 +487,7 @@ export async function createTaskHost(
       try {
         validateRoot(project.workspace);
       } catch {
-        return json(422, { code: 'workspaceAccessFailed' });
+        return json(422, { code: HostErrorCode.WORKSPACE_ACCESS_FAILED });
       }
     }
 
@@ -495,11 +496,11 @@ export async function createTaskHost(
       const current = tasks.read(taskId);
       const snapshot = tasks.historicalCandidate(taskId, candidateId);
       if (!snapshot) {
-        return json(404, { code: 'candidateNotFound' });
+        return json(404, { code: HostErrorCode.CANDIDATE_NOT_FOUND });
       }
       const patch = await loadTaskPatch({ ...current, snapshot });
       if (patch === null) {
-        return json(409, { code: 'reviewArtifactChanged' });
+        return json(409, { code: HostErrorCode.REVIEW_ARTIFACT_CHANGED });
       }
       return {
         status: 200,
@@ -557,7 +558,7 @@ export async function createTaskHost(
       if (action === 'files') {
         const patch = await loadTaskPatch(task);
         if (patch === null) {
-          return json(409, { code: 'reviewArtifactChanged' });
+          return json(409, { code: HostErrorCode.REVIEW_ARTIFACT_CHANGED });
         }
         return json(
           200,
@@ -567,7 +568,7 @@ export async function createTaskHost(
       if (action === 'diff') {
         const patch = await loadTaskPatch(task);
         if (patch === null) {
-          return json(409, { code: 'reviewArtifactChanged' });
+          return json(409, { code: HostErrorCode.REVIEW_ARTIFACT_CHANGED });
         }
         return {
           status: 200,
@@ -578,7 +579,7 @@ export async function createTaskHost(
     }
     if (method === 'POST' && action === 'revise') {
       if (contentType !== 'application/json') {
-        return json(415, { code: 'jsonRequired' });
+        return json(415, { code: HostErrorCode.JSON_REQUIRED });
       }
       const input = parseBody(
         body,
@@ -591,11 +592,11 @@ export async function createTaskHost(
         }),
       );
       if (!input) {
-        return json(400, { code: 'invalidRevision' });
+        return json(400, { code: HostErrorCode.INVALID_REVISION });
       }
       const run = project ? projectRunner(project) : readDefaultRunner();
       if (!run) {
-        return json(503, { code: 'workspaceNotConfigured' });
+        return json(503, { code: HostErrorCode.WORKSPACE_NOT_CONFIGURED });
       }
       const modelError = await validateSelectedModel(input.model);
       if (modelError) {
@@ -603,12 +604,12 @@ export async function createTaskHost(
       }
       const task = tasks.read(taskId);
       if (task.snapshot.revision !== input.revision) {
-        return json(409, { code: 'staleRevision' });
+        return json(409, { code: HostErrorCode.STALE_REVISION });
       }
       if (
         tasks.conversation(taskId).feedback.length >= MAX_REVISIONS_PER_TASK
       ) {
-        return json(409, { code: 'revisionLimitReached' });
+        return json(409, { code: HostErrorCode.REVISION_LIMIT_REACHED });
       }
       const report = task.snapshot.verification?.report;
       const feedback =
@@ -669,7 +670,10 @@ export async function createTaskHost(
             'Task revision is stale, missing, or delivery is pending.'
         ) {
           failureDetail = '任务版本已变化，或交付正在进行。请刷新任务后再试。';
-          return json(409, { code: 'staleRevision', detail: failureDetail });
+          return json(409, {
+            code: HostErrorCode.STALE_REVISION,
+            detail: failureDetail,
+          });
         }
         if (
           !signal.aborted &&
@@ -702,19 +706,19 @@ export async function createTaskHost(
       (action === 'resume-delivery' || action === 'withdraw-delivery')
     ) {
       if (contentType !== 'application/json') {
-        return json(415, { code: 'jsonRequired' });
+        return json(415, { code: HostErrorCode.JSON_REQUIRED });
       }
       const input = parseBody(
         body,
         z.strictObject({ revision: z.number().int().nonnegative() }),
       );
       if (!input) {
-        return json(400, { code: 'invalidApproval' });
+        return json(400, { code: HostErrorCode.INVALID_APPROVAL });
       }
       const task = tasks.read(taskId);
       const delivery = intents.latest(taskId);
       if (!delivery || delivery.revision !== input.revision) {
-        return json(409, { code: 'staleRevision' });
+        return json(409, { code: HostErrorCode.STALE_REVISION });
       }
       const observed = task.directory
         ? await deliverDirectory(
@@ -735,7 +739,7 @@ export async function createTaskHost(
       }
       if (action === 'withdraw-delivery') {
         if (task.directory && intents.directoryWriteStarted(delivery)) {
-          return json(409, { code: 'directoryWriteStarted' });
+          return json(409, { code: HostErrorCode.DIRECTORY_WRITE_STARTED });
         }
         intents.settle(taskId, delivery.requestId, IntentStatus.WITHDRAWN);
         return json(200, { status: IntentStatus.WITHDRAWN });
@@ -744,7 +748,7 @@ export async function createTaskHost(
         task.snapshot.requiredCheckIds.includes(VERIFY_CHECK) &&
         task.snapshot.policyId !== verifier?.policyId
       ) {
-        return json(409, { code: 'verificationPolicyChanged' });
+        return json(409, { code: HostErrorCode.VERIFICATION_POLICY_CHANGED });
       }
       const decision = evaluateDelivery(task.snapshot, delivery.revision);
       if (
@@ -755,7 +759,7 @@ export async function createTaskHost(
         decision.attemptId !== delivery.attemptId ||
         (task.snapshot.patchDigest && (await loadTaskPatch(task)) === null)
       ) {
-        return json(409, { code: 'invalidRecordedApproval' });
+        return json(409, { code: HostErrorCode.INVALID_RECORDED_APPROVAL });
       }
       const status = task.directory
         ? await deliverDirectory(intents, task, delivery, true, shutdown.signal)
@@ -769,17 +773,17 @@ export async function createTaskHost(
     }
     if (method === 'POST' && action === 'verify') {
       if (!verifier) {
-        return json(503, { code: 'verificationNotConfigured' });
+        return json(503, { code: HostErrorCode.VERIFICATION_NOT_CONFIGURED });
       }
       if (contentType !== 'application/json') {
-        return json(415, { code: 'jsonRequired' });
+        return json(415, { code: HostErrorCode.JSON_REQUIRED });
       }
       const input = parseBody(
         body,
         z.strictObject({ revision: z.number().int().nonnegative() }),
       );
       if (!input) {
-        return json(400, { code: 'invalidVerification' });
+        return json(400, { code: HostErrorCode.INVALID_VERIFICATION });
       }
       const controller = new AbortController();
       const signal = AbortSignal.any([controller.signal, shutdown.signal]);
@@ -797,21 +801,21 @@ export async function createTaskHost(
         completed = evidence?.report.exitCode === 0;
         return json(
           evidence ? 200 : 409,
-          evidence ?? { code: 'staleRevision' },
+          evidence ?? { code: HostErrorCode.STALE_REVISION },
         );
       } catch (error) {
         if (error instanceof VerificationTaskError) {
           if (error.kind === VerificationFailureKind.CANCELLED) {
             failureDetail = '已取消隔离验证。';
             return json(422, {
-              code: 'verificationCancelled',
+              code: HostErrorCode.VERIFICATION_CANCELLED,
               detail: failureDetail,
             });
           }
           failureDetail =
             '隔离验证未能完成。请检查本地 Docker 环境和验证配置。';
           return json(422, {
-            code: 'verificationFailed',
+            code: HostErrorCode.VERIFICATION_FAILED,
             detail: failureDetail,
           });
         }
@@ -821,7 +825,7 @@ export async function createTaskHost(
             error.message ===
               'Task revision is stale, missing, or delivery is pending.')
         ) {
-          return json(409, { code: 'staleRevision' });
+          return json(409, { code: HostErrorCode.STALE_REVISION });
         }
         throw error;
       } finally {
@@ -830,7 +834,7 @@ export async function createTaskHost(
     }
     if (method === 'POST' && (action === 'approve' || action === 'review')) {
       if (contentType !== 'application/json') {
-        return json(415, { code: 'jsonRequired' });
+        return json(415, { code: HostErrorCode.JSON_REQUIRED });
       }
       if (action === 'review') {
         const input = parseBody(
@@ -841,18 +845,18 @@ export async function createTaskHost(
           }),
         );
         if (!input) {
-          return json(400, { code: 'invalidReview' });
+          return json(400, { code: HostErrorCode.INVALID_REVIEW });
         }
         const task = tasks.read(taskId);
         const { snapshot } = task;
         if (snapshot.patchDigest && (await loadTaskPatch(task)) === null) {
-          return json(409, { code: 'reviewArtifactChanged' });
+          return json(409, { code: HostErrorCode.REVIEW_ARTIFACT_CHANGED });
         }
         if (
           snapshot.revision !== input.revision ||
           !snapshot.reviewItemIds.includes(input.item)
         ) {
-          return json(409, { code: 'invalidReviewRevision' });
+          return json(409, { code: HostErrorCode.INVALID_REVIEW_REVISION });
         }
         const reviewed = new Set(snapshot.reviewedItemIds);
         if (reviewed.has(input.item)) {
@@ -872,7 +876,7 @@ export async function createTaskHost(
             error.message ===
               'Task revision is stale, missing, or delivery is pending.'
           ) {
-            return json(409, { code: 'staleRevision' });
+            return json(409, { code: HostErrorCode.STALE_REVISION });
           }
           throw error;
         }
@@ -880,7 +884,7 @@ export async function createTaskHost(
       }
       const input = parseBody(body, approvalSchema);
       if (!input) {
-        return json(400, { code: 'invalidApproval' });
+        return json(400, { code: HostErrorCode.INVALID_APPROVAL });
       }
       const task = tasks.read(taskId);
       const existing = intents.find(taskId, input.requestId);
@@ -893,20 +897,20 @@ export async function createTaskHost(
         latest?.status === IntentStatus.CONFLICT &&
         intents.directoryWriteStarted(latest)
       ) {
-        return json(409, { code: 'directoryWriteStarted' });
+        return json(409, { code: HostErrorCode.DIRECTORY_WRITE_STARTED });
       }
       if (!existing && latest?.status === IntentStatus.PUBLISHED) {
-        return json(409, { code: 'alreadyDelivered' });
+        return json(409, { code: HostErrorCode.ALREADY_DELIVERED });
       }
       if (
         !existing &&
         task.snapshot.requiredCheckIds.includes(VERIFY_CHECK) &&
         task.snapshot.policyId !== verifier?.policyId
       ) {
-        return json(409, { code: 'verificationPolicyChanged' });
+        return json(409, { code: HostErrorCode.VERIFICATION_POLICY_CHANGED });
       }
       if (task.snapshot.patchDigest && (await loadTaskPatch(task)) === null) {
-        return json(409, { code: 'reviewArtifactChanged' });
+        return json(409, { code: HostErrorCode.REVIEW_ARTIFACT_CHANGED });
       }
       try {
         const status = await approveRegisteredTaskDelivery(
@@ -931,14 +935,14 @@ export async function createTaskHost(
         throw error;
       }
     }
-    return json(404, { code: 'routeNotFound' });
+    return json(404, { code: HostErrorCode.ROUTE_NOT_FOUND });
   }
 
   return {
     activity,
     request(method: string, path: string, contentType?: string, body?: string) {
       if (shutdown.signal.aborted) {
-        return Promise.resolve(json(503, { code: 'hostClosing' }));
+        return Promise.resolve(json(503, { code: HostErrorCode.HOST_CLOSING }));
       }
       const [, taskId, action] = TASK_PATH.exec(path) ?? [];
       const operation =
@@ -956,16 +960,16 @@ export async function createTaskHost(
         if (active) {
           const code =
             active === 'verify' && operation.action === 'verify'
-              ? 'verificationRunning'
+              ? HostErrorCode.VERIFICATION_RUNNING
               : active === 'revise' || active === 'verify'
-                ? 'taskRunning'
-                : 'deliveryInProgress';
+                ? HostErrorCode.TASK_RUNNING
+                : HostErrorCode.DELIVERY_IN_PROGRESS;
           return Promise.resolve(json(409, { code }));
         }
         taskOperations.set(operation.taskId, operation.action);
       }
       const request = dispatch(method, path, contentType, body)
-        .catch(() => json(500, { code: 'hostError' }))
+        .catch(() => json(500, { code: HostErrorCode.HOST_ERROR }))
         .finally(() => {
           if (operation) {
             taskOperations.delete(operation.taskId);

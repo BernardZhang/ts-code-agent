@@ -11,6 +11,7 @@ import {
 import { createTaskHost } from './task-host.js';
 import type { RunTask } from './run-task.js';
 import type { CandidateVerifier } from './isolated-validation.js';
+import { HOST_REQUEST_BODY_LIMIT, HostErrorCode } from './ui-contract.js';
 
 const LOOPBACK = '127.0.0.1';
 function tokenMatches(actual: string | undefined, expected: string): boolean {
@@ -34,7 +35,7 @@ async function readBody(req: IncomingMessage): Promise<string | undefined> {
     destroyOnReturn: false,
   }) as AsyncIterable<Buffer>) {
     received += chunk.length;
-    if (received > 4096) {
+    if (received > HOST_REQUEST_BODY_LIMIT) {
       return undefined;
     }
     chunks.push(chunk);
@@ -77,7 +78,7 @@ export async function startAgentHost(
       if (res.headersSent) {
         res.destroy();
       } else {
-        json(res, 500, { code: 'hostError' });
+        json(res, 500, { code: HostErrorCode.HOST_ERROR });
       }
     });
   });
@@ -94,7 +95,7 @@ export async function startAgentHost(
       (req.headers.origin && req.headers.origin !== origin) ||
       (req.method === 'POST' && req.headers.origin !== origin)
     ) {
-      return json(res, 403, { code: 'originRejected' });
+      return json(res, 403, { code: HostErrorCode.ORIGIN_REJECTED });
     }
     const pathname = req.url?.split('?')[0] ?? '';
     if (
@@ -124,7 +125,7 @@ export async function startAgentHost(
           'code' in error &&
           error.code === 'ENOENT'
         ) {
-          return json(res, 404, { code: 'assetNotFound' });
+          return json(res, 404, { code: HostErrorCode.ASSET_NOT_FOUND });
         }
         throw error;
       }
@@ -134,7 +135,7 @@ export async function startAgentHost(
         !currentBootstrap ||
         !tokenMatches(req.headers.authorization, 'Bearer ' + currentBootstrap)
       ) {
-        return json(res, 401, { code: 'authenticationRequired' });
+        return json(res, 401, { code: HostErrorCode.AUTHENTICATION_REQUIRED });
       }
       // Publish synchronously so concurrent exchanges cannot both claim a key.
       if (publishLocalLogin) {
@@ -157,12 +158,14 @@ export async function startAgentHost(
       .find((part) => part.startsWith(cookieKey + '='))
       ?.slice(cookieKey.length + 1);
     if (!tokenMatches(cookie, session)) {
-      return json(res, 401, { code: 'authenticationRequired' });
+      return json(res, 401, { code: HostErrorCode.AUTHENTICATION_REQUIRED });
     }
 
     if (req.method === 'GET' && req.url === '/api/activity/stream') {
       if (streams.size >= 8) {
-        return json(res, 503, { code: 'tooManyActivityStreams' });
+        return json(res, 503, {
+          code: HostErrorCode.TOO_MANY_ACTIVITY_STREAMS,
+        });
       }
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',

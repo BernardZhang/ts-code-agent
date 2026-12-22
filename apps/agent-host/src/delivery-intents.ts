@@ -1,13 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { openHostState } from './host-state-db.js';
 import { isDeepStrictEqual } from 'node:util';
+import { IntentStatus } from './ui-contract.js';
 
-export enum IntentStatus {
-  PENDING = 'pending',
-  PUBLISHED = 'published',
-  CONFLICT = 'conflict',
-  WITHDRAWN = 'withdrawn',
-}
+export { IntentStatus };
 
 export interface DeliveryIntent {
   taskId: string;
