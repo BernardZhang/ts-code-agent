@@ -24,6 +24,7 @@ import {
 } from '@ts-code-agent/code-agent';
 import { z } from 'zod';
 import { approveRegisteredTaskDelivery } from './approve-task-delivery.js';
+import { describeDeliveryReadiness } from './delivery-readiness.js';
 import {
   publishRecordedDelivery,
   reconcileRecordedDelivery,
@@ -513,6 +514,16 @@ export async function createTaskHost(
       const task = tasks.read(taskId);
       if (!action) {
         const delivery = intents.latest(taskId);
+        const directoryWriteStarted =
+          task.directory && delivery
+            ? intents.directoryWriteStarted(delivery)
+            : false;
+        const deliveryReadiness = describeDeliveryReadiness(
+          task,
+          verifier,
+          delivery,
+          { directoryWriteStarted },
+        );
         return json(200, {
           taskId,
           ...(project ? { projectId: project.id } : {}),
@@ -540,7 +551,7 @@ export async function createTaskHost(
                 ...(task.directory
                   ? {
                       conflictPath: intents.directoryConflict(delivery),
-                      writeStarted: intents.directoryWriteStarted(delivery),
+                      writeStarted: directoryWriteStarted,
                     }
                   : {}),
                 commit:
@@ -550,6 +561,7 @@ export async function createTaskHost(
               }
             : null,
           currentPolicyId: verifier?.policyId ?? null,
+          deliveryReadiness,
         });
       }
       if (action === 'history') {
