@@ -47,6 +47,7 @@ export function configuredTaskRunner(
   state: string,
   env = process.env,
   selected?: ResolvedWorkspace,
+  options?: { forceDirectorySnapshot?: boolean },
 ): RunTask | undefined {
   if (!env.AGENT_UI_WORKSPACE) {
     return undefined;
@@ -93,12 +94,15 @@ export function configuredTaskRunner(
       validateRoot(previous.directory);
     }
     const captured =
-      !previous && workspace.mode === WorkspaceMode.DIRECTORY
+      !previous &&
+      (workspace.mode === WorkspaceMode.DIRECTORY ||
+        options?.forceDirectorySnapshot)
         ? await snapshotDirectory(
             workspace.path,
             state,
             signal,
             workspace.identity,
+            options?.forceDirectorySnapshot ? ['.venv'] : [],
           ).catch((cause: unknown) => {
             throw new WorkspaceSnapshotError('Workspace snapshot failed.', {
               cause,

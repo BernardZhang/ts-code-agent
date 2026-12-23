@@ -4,6 +4,8 @@ import { dirname, relative, sep } from 'node:path';
 import { checkedPath, validateRoot } from './directory-path.js';
 import type { ReadModelCatalog } from './model-catalog.js';
 import {
+  DirectAction,
+  DirectCheckpointStatus,
   DirectValidationStatus,
   directTaskActionInputSchema,
   ExecutionMode,
@@ -52,6 +54,12 @@ import {
   deliverDirectory,
   listDirectoryChanges,
 } from './directory-delivery.js';
+import {
+  applyDirectWrite,
+  reconcilePendingDirectCheckpoints,
+  RootWriteLock,
+  undoDirectCheckpoint,
+} from './direct-delivery.js';
 import {
   resolveWorkspace,
   WorkspaceMode,
@@ -173,6 +181,7 @@ export async function createTaskHost(
       }
     }
     await recoverDeliveries(intents, tasks);
+    await reconcilePendingDirectCheckpoints(tasks);
   } catch (error) {
     intents.close();
     tasks.close();
@@ -181,6 +190,7 @@ export async function createTaskHost(
   }
   const inFlight = new Set<Promise<TaskHostResponse>>();
   const taskOperations = new Map<string, string>();
+  const rootWriteLock = new RootWriteLock();
   const shutdown = new AbortController();
 
   async function discardUnregisteredCandidate(
@@ -225,6 +235,7 @@ export async function createTaskHost(
 
   function projectRunner(
     project: NonNullable<ReturnType<TaskStateStore['project']>>,
+    executionMode: ExecutionMode = ExecutionMode.ISOLATED_REVIEW,
   ) {
     if (createProjectRunner) {
       return createProjectRunner(project);
@@ -236,6 +247,7 @@ export async function createTaskHost(
         AGENT_UI_WORKSPACE: project.workspace.path,
       },
       project.workspace,
+      { forceDirectorySnapshot: executionMode === ExecutionMode.DIRECT },
     );
   }
 
@@ -583,7 +595,9 @@ export async function createTaskHost(
           return json(201, { taskId: existingRun.taskId });
         }
       }
-      const run = project ? projectRunner(project) : readDefaultRunner();
+      const run = project
+        ? projectRunner(project, executionMode)
+        : readDefaultRunner();
       if (!run) {
         return json(503, { code: HostErrorCode.WORKSPACE_NOT_CONFIGURED });
       }
@@ -641,6 +655,22 @@ export async function createTaskHost(
               input.runRequestId,
               candidate.taskId,
               candidate.task.snapshot.revision,
+            );
+          }
+          if (candidate.task.directory) {
+            const created = candidate;
+            const targetDir = candidate.task.directory;
+            await rootWriteLock.run(targetDir.path, () =>
+              applyDirectWrite({
+                store: tasks,
+                taskId: created.taskId,
+                operationId: input.runRequestId ?? created.taskId,
+                storeRoot: created.task.root,
+                target: targetDir,
+                beforeTree: created.task.parent,
+                afterTree: created.task.snapshot.tree,
+                signal,
+              }),
             );
           }
         }
@@ -767,27 +797,42 @@ export async function createTaskHost(
           currentPolicyId: verifier?.policyId ?? null,
           deliveryReadiness,
           ...(taskModeRecord.executionMode === ExecutionMode.DIRECT
-            ? {
-                direct: {
-                  checkpointId: null,
-                  checkpointStatus: null,
-                  writtenPaths: [],
-                  conflictPath: null,
-                  validationChannel: null,
-                  validationStatus: DirectValidationStatus.IDLE,
-                  validationSummary: '等待直写落盘。',
-                  exitCode: null,
-                  elapsedMs: null,
-                  output: '',
-                  truncated: false,
-                  remainingRepairs: 0,
-                  entryPath: null,
-                  canUndo: false,
-                  canResume: false,
-                  canVerify: false,
-                  pendingChallenge: null,
-                },
-              }
+            ? (() => {
+                const ckpt = tasks.latestDirectCheckpoint(taskId);
+                const report = tasks.getDirectValidationReport(taskId);
+                return {
+                  direct: {
+                    checkpointId: ckpt?.checkpointId ?? null,
+                    checkpointStatus: ckpt?.status ?? null,
+                    writtenPaths:
+                      ckpt?.files.filter((f) => f.applied).map((f) => f.path) ??
+                      [],
+                    conflictPath: ckpt?.conflictPath ?? null,
+                    validationChannel: report?.channel ?? null,
+                    validationStatus:
+                      report?.status ?? DirectValidationStatus.IDLE,
+                    validationSummary:
+                      report?.summary ??
+                      (ckpt?.status === DirectCheckpointStatus.APPLIED
+                        ? '已写入工作区。'
+                        : ckpt?.status === DirectCheckpointStatus.UNDONE
+                          ? '已撤销本次直写修改。'
+                          : ckpt?.status === DirectCheckpointStatus.CONFLICT
+                            ? `存在写入冲突：${ckpt.conflictPath ?? '未知路径'}`
+                            : '等待直写落盘。'),
+                    exitCode: report?.exitCode ?? null,
+                    elapsedMs: report?.elapsedMs ?? null,
+                    output: report?.output ?? '',
+                    truncated: report?.truncated ?? false,
+                    remainingRepairs: report?.remainingRepairs ?? 0,
+                    entryPath: report?.entryPath ?? null,
+                    canUndo: ckpt?.status === DirectCheckpointStatus.APPLIED,
+                    canResume: ckpt?.status === DirectCheckpointStatus.PENDING,
+                    canVerify: ckpt?.status === DirectCheckpointStatus.APPLIED,
+                    pendingChallenge: report?.challenge ?? null,
+                  },
+                };
+              })()
             : {}),
         });
       }
@@ -833,9 +878,40 @@ export async function createTaskHost(
       if (!input) {
         return json(400, { code: HostErrorCode.INVALID_REVISION });
       }
-      const run = project ? projectRunner(project) : readDefaultRunner();
+      const taskModeForRevise =
+        tasks.getTaskExecutionMode(taskId).executionMode;
+      const run = project
+        ? projectRunner(project, taskModeForRevise)
+        : readDefaultRunner();
       if (!run) {
         return json(503, { code: HostErrorCode.WORKSPACE_NOT_CONFIGURED });
+      }
+      if (taskModeForRevise === ExecutionMode.DIRECT) {
+        if (!input.runRequestId) {
+          return json(400, {
+            code: HostErrorCode.RUN_REQUEST_ID_REQUIRED,
+            detail: '直写模式修订必须提供 runRequestId。',
+          });
+        }
+        const existingRun = tasks.findDirectRunRequest(input.runRequestId);
+        if (existingRun) {
+          const existingTask = tasks.read(existingRun.taskId);
+          return json(201, {
+            taskId: existingRun.taskId,
+            candidateId: existingTask.snapshot.candidateId,
+          });
+        }
+        const latestCkpt = tasks.latestDirectCheckpoint(taskId);
+        if (
+          latestCkpt &&
+          latestCkpt.status !== DirectCheckpointStatus.APPLIED
+        ) {
+          return json(409, {
+            code: HostErrorCode.CHECKPOINT_CONFLICT,
+            detail:
+              '当前检查点已撤销、挂起或存在冲突，不能在此基础上继续修订。',
+          });
+        }
       }
       const modelError = await validateSelectedModel(input.model);
       if (modelError) {
@@ -887,18 +963,50 @@ export async function createTaskHost(
         );
         signal.throwIfAborted();
         const next = generated.task.snapshot;
+        const nextRevision = input.revision + 1;
         tasks.update(
           taskId,
           input.revision,
           {
             ...next,
-            revision: input.revision + 1,
+            revision: nextRevision,
             reviewedItemIds: [],
             verification: null,
           },
           input.feedback,
           activity.inputTokens(id),
         );
+        if (taskModeForRevise === ExecutionMode.DIRECT) {
+          if (input.runRequestId) {
+            tasks.recordDirectRunRequest(
+              input.runRequestId,
+              taskId,
+              nextRevision,
+            );
+          }
+          const targetDir = generated.task.directory ?? task.directory;
+          if (targetDir) {
+            const storeRoot = generated.task.root;
+            const prevCkpt = tasks.latestDirectCheckpoint(taskId);
+            const beforeTree =
+              prevCkpt?.status === DirectCheckpointStatus.APPLIED
+                ? prevCkpt.afterTree
+                : task.snapshot.tree;
+            await rootWriteLock.run(targetDir.path, () =>
+              applyDirectWrite({
+                store: tasks,
+                taskId,
+                operationId:
+                  input.runRequestId ?? `${taskId}-rev-${nextRevision}`,
+                storeRoot,
+                target: targetDir,
+                beforeTree,
+                afterTree: next.tree,
+                signal,
+              }),
+            );
+          }
+        }
         completed = true;
         tasks.forgetCandidate(generated.task.root, next.candidateId);
         return json(201, { taskId, candidateId: next.candidateId });
@@ -971,9 +1079,62 @@ export async function createTaskHost(
       if (task.snapshot.revision !== input.revision) {
         return json(409, { code: HostErrorCode.STALE_REVISION });
       }
+      if (input.action === DirectAction.UNDO) {
+        const ckpt = input.checkpointId
+          ? tasks.getDirectCheckpoint(input.checkpointId)
+          : tasks.latestDirectCheckpoint(taskId);
+        if (
+          !ckpt ||
+          ckpt.taskId !== taskId ||
+          ckpt.status !== DirectCheckpointStatus.APPLIED ||
+          !task.directory
+        ) {
+          return json(409, {
+            code: HostErrorCode.CHECKPOINT_CONFLICT,
+            detail: '当前没有可撤销的已写入检查点。',
+          });
+        }
+        const undone = await rootWriteLock.run(task.directory.path, () =>
+          undoDirectCheckpoint({
+            store: tasks,
+            checkpointId: ckpt.checkpointId,
+            storeRoot: task.root,
+            target: task.directory!,
+            signal: shutdown.signal,
+          }),
+        );
+        return json(
+          undone.status === DirectCheckpointStatus.UNDONE ? 200 : 409,
+          undone,
+        );
+      }
+      if (input.action === DirectAction.RESUME) {
+        const ckpt = input.checkpointId
+          ? tasks.getDirectCheckpoint(input.checkpointId)
+          : tasks.latestDirectCheckpoint(taskId);
+        if (
+          !ckpt ||
+          ckpt.taskId !== taskId ||
+          ckpt.status !== DirectCheckpointStatus.PENDING ||
+          !task.directory
+        ) {
+          return json(409, {
+            code: HostErrorCode.CHECKPOINT_CONFLICT,
+            detail: '当前没有挂起待恢复的直写检查点。',
+          });
+        }
+        await rootWriteLock.run(task.directory.path, () =>
+          reconcilePendingDirectCheckpoints(tasks),
+        );
+        const refreshed = tasks.getDirectCheckpoint(ckpt.checkpointId);
+        return json(
+          refreshed?.status === DirectCheckpointStatus.APPLIED ? 200 : 409,
+          refreshed ?? { code: HostErrorCode.CHECKPOINT_CONFLICT },
+        );
+      }
       return json(409, {
         code: HostErrorCode.CHECKPOINT_CONFLICT,
-        detail: '当前任务尚无可执行直写动作的检查点。',
+        detail: '当前任务尚无可执行该直写动作的检查点。',
       });
     }
     if (
@@ -1241,6 +1402,7 @@ export async function createTaskHost(
         method === 'POST' &&
         taskId &&
         (action === 'revise' ||
+          action === 'direct' ||
           action === 'verify' ||
           action === 'approve' ||
           action === 'resume-delivery' ||

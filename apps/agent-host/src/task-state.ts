@@ -10,13 +10,17 @@ import type { DirectoryTarget } from './directory-path.js';
 import { openHostState } from './host-state-db.js';
 import {
   DirectCheckpointStatus,
+  DirectValidationStatus,
   ExecutionMode,
   projectGrantSummarySchema,
+  ValidationChannel,
   validationPresetSchema,
+  type DirectChallenge,
   type ProjectGrantSummary,
   type UpdateProjectExecutionInput,
   type ValidationPreset,
 } from './ui-contract.js';
+import { ChangeKind } from './workspace-contract.js';
 
 export interface ProjectExecutionConfigRecord {
   projectId: string;
@@ -44,6 +48,50 @@ export enum ProjectMutationConflictKind {
 export type ProjectMutationResult<T> =
   | { ok: true; value: T }
   | { ok: false; kind: ProjectMutationConflictKind };
+
+export interface DirectCheckpointFileRecord {
+  checkpointId: string;
+  path: string;
+  kind: ChangeKind;
+  beforeMode: number | null;
+  afterMode: number | null;
+  backupSlot: string | null;
+  started: boolean;
+  applied: boolean;
+}
+
+export interface DirectCheckpointRecord {
+  checkpointId: string;
+  taskId: string;
+  operationId: string;
+  direction: 'write' | 'undo';
+  root: string;
+  rootIdentity: string;
+  beforeTree: string;
+  afterTree: string;
+  status: DirectCheckpointStatus;
+  conflictPath: string | null;
+  backupDir: string | null;
+  createdDirs: string[];
+  createdAt: number;
+  files: DirectCheckpointFileRecord[];
+}
+
+export interface DirectValidationReportRecord {
+  taskId: string;
+  checkpointId: string;
+  channel: ValidationChannel;
+  status: DirectValidationStatus;
+  summary: string;
+  exitCode: number | null;
+  elapsedMs: number | null;
+  output: string;
+  truncated: boolean;
+  remainingRepairs: number;
+  entryPath: string | null;
+  challenge: DirectChallenge | null;
+  updatedAt: number;
+}
 
 const executionConfigRowSchema = z.strictObject({
   projectId: z.string(),
@@ -539,6 +587,240 @@ export class TaskStateStore {
         'INSERT OR IGNORE INTO direct_run_requests (runRequestId, taskId, revision) VALUES (?, ?, ?)',
       )
       .run(runRequestId, taskId, revision);
+  }
+
+  createDirectCheckpoint(input: {
+    checkpointId: string;
+    taskId: string;
+    operationId: string;
+    direction: 'write' | 'undo';
+    root: string;
+    rootIdentity: string;
+    beforeTree: string;
+    afterTree: string;
+    backupDir: string | null;
+    createdDirs: readonly string[];
+    files: readonly {
+      path: string;
+      kind: ChangeKind;
+      beforeMode: number | null;
+      afterMode: number | null;
+      backupSlot: string | null;
+    }[];
+  }): void {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO direct_checkpoints (
+            checkpointId, taskId, operationId, direction, root, rootIdentity,
+            beforeTree, afterTree, status, conflictPath, backupDir, createdDirsJson, createdAt
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+        )
+        .run(
+          input.checkpointId,
+          input.taskId,
+          input.operationId,
+          input.direction,
+          input.root,
+          input.rootIdentity,
+          input.beforeTree,
+          input.afterTree,
+          DirectCheckpointStatus.PENDING,
+          input.backupDir,
+          JSON.stringify(input.createdDirs),
+          Date.now(),
+        );
+      const insertFile = this.db.prepare(
+        `INSERT INTO direct_checkpoint_files (
+          checkpointId, path, kind, beforeMode, afterMode, backupSlot, started, applied
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, 0)`,
+      );
+      for (const file of input.files) {
+        insertFile.run(
+          input.checkpointId,
+          file.path,
+          file.kind,
+          file.beforeMode,
+          file.afterMode,
+          file.backupSlot,
+        );
+      }
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  updateDirectCheckpointCreatedDirs(
+    checkpointId: string,
+    createdDirs: readonly string[],
+  ): void {
+    this.db
+      .prepare(
+        'UPDATE direct_checkpoints SET createdDirsJson = ? WHERE checkpointId = ?',
+      )
+      .run(JSON.stringify(createdDirs), checkpointId);
+  }
+
+  markDirectFileStarted(checkpointId: string, path: string): void {
+    this.db
+      .prepare(
+        'UPDATE direct_checkpoint_files SET started = 1 WHERE checkpointId = ? AND path = ?',
+      )
+      .run(checkpointId, path);
+  }
+
+  markDirectFileApplied(checkpointId: string, path: string): void {
+    this.db
+      .prepare(
+        'UPDATE direct_checkpoint_files SET applied = 1 WHERE checkpointId = ? AND path = ?',
+      )
+      .run(checkpointId, path);
+  }
+
+  settleDirectCheckpoint(
+    checkpointId: string,
+    status: DirectCheckpointStatus,
+    conflictPath: string | null = null,
+  ): void {
+    this.db
+      .prepare(
+        'UPDATE direct_checkpoints SET status = ?, conflictPath = ? WHERE checkpointId = ?',
+      )
+      .run(status, conflictPath, checkpointId);
+  }
+
+  private hydrateCheckpoint(
+    row: Record<string, unknown>,
+  ): DirectCheckpointRecord {
+    const checkpointId = String(row.checkpointId);
+    const fileRows = this.db
+      .prepare(
+        'SELECT checkpointId, path, kind, beforeMode, afterMode, backupSlot, started, applied FROM direct_checkpoint_files WHERE checkpointId = ? ORDER BY path',
+      )
+      .all(checkpointId) as Record<string, unknown>[];
+    return {
+      checkpointId,
+      taskId: String(row.taskId),
+      operationId: String(row.operationId),
+      direction: row.direction === 'undo' ? 'undo' : 'write',
+      root: String(row.root),
+      rootIdentity: String(row.rootIdentity),
+      beforeTree: String(row.beforeTree),
+      afterTree: String(row.afterTree),
+      status: row.status as DirectCheckpointStatus,
+      conflictPath:
+        typeof row.conflictPath === 'string' ? row.conflictPath : null,
+      backupDir: typeof row.backupDir === 'string' ? row.backupDir : null,
+      createdDirs: JSON.parse(String(row.createdDirsJson)) as string[],
+      createdAt: Number(row.createdAt),
+      files: fileRows.map((file) => ({
+        checkpointId: String(file.checkpointId),
+        path: String(file.path),
+        kind: file.kind as ChangeKind,
+        beforeMode:
+          typeof file.beforeMode === 'number' ? file.beforeMode : null,
+        afterMode: typeof file.afterMode === 'number' ? file.afterMode : null,
+        backupSlot:
+          typeof file.backupSlot === 'string' ? file.backupSlot : null,
+        started: Number(file.started) === 1,
+        applied: Number(file.applied) === 1,
+      })),
+    };
+  }
+
+  getDirectCheckpoint(
+    checkpointId: string,
+  ): DirectCheckpointRecord | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM direct_checkpoints WHERE checkpointId = ?')
+      .get(checkpointId) as Record<string, unknown> | undefined;
+    return row ? this.hydrateCheckpoint(row) : undefined;
+  }
+
+  latestDirectCheckpoint(taskId: string): DirectCheckpointRecord | undefined {
+    const row = this.db
+      .prepare(
+        'SELECT * FROM direct_checkpoints WHERE taskId = ? ORDER BY createdAt DESC, rowid DESC LIMIT 1',
+      )
+      .get(taskId) as Record<string, unknown> | undefined;
+    return row ? this.hydrateCheckpoint(row) : undefined;
+  }
+
+  listPendingDirectCheckpoints(): DirectCheckpointRecord[] {
+    const rows = this.db
+      .prepare('SELECT * FROM direct_checkpoints WHERE status = ?')
+      .all(DirectCheckpointStatus.PENDING) as Record<string, unknown>[];
+    return rows.map((row) => this.hydrateCheckpoint(row));
+  }
+
+  saveDirectValidationReport(report: DirectValidationReportRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO direct_validation_reports (
+          taskId, checkpointId, channel, status, summary, exitCode, elapsedMs,
+          output, truncated, remainingRepairs, entryPath, challengeJson, updatedAt
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(taskId) DO UPDATE SET
+          checkpointId = excluded.checkpointId,
+          channel = excluded.channel,
+          status = excluded.status,
+          summary = excluded.summary,
+          exitCode = excluded.exitCode,
+          elapsedMs = excluded.elapsedMs,
+          output = excluded.output,
+          truncated = excluded.truncated,
+          remainingRepairs = excluded.remainingRepairs,
+          entryPath = excluded.entryPath,
+          challengeJson = excluded.challengeJson,
+          updatedAt = excluded.updatedAt`,
+      )
+      .run(
+        report.taskId,
+        report.checkpointId,
+        report.channel,
+        report.status,
+        report.summary,
+        report.exitCode,
+        report.elapsedMs,
+        report.output,
+        report.truncated ? 1 : 0,
+        report.remainingRepairs,
+        report.entryPath,
+        report.challenge ? JSON.stringify(report.challenge) : null,
+        report.updatedAt,
+      );
+  }
+
+  getDirectValidationReport(
+    taskId: string,
+  ): DirectValidationReportRecord | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM direct_validation_reports WHERE taskId = ?')
+      .get(taskId) as Record<string, unknown> | undefined;
+    if (!row) {
+      return undefined;
+    }
+    return {
+      taskId: String(row.taskId),
+      checkpointId: String(row.checkpointId),
+      channel: row.channel as ValidationChannel,
+      status: row.status as DirectValidationStatus,
+      summary: String(row.summary),
+      exitCode: typeof row.exitCode === 'number' ? row.exitCode : null,
+      elapsedMs: typeof row.elapsedMs === 'number' ? row.elapsedMs : null,
+      output: String(row.output),
+      truncated: Number(row.truncated) === 1,
+      remainingRepairs: Number(row.remainingRepairs),
+      entryPath: typeof row.entryPath === 'string' ? row.entryPath : null,
+      challenge:
+        typeof row.challengeJson === 'string'
+          ? (JSON.parse(row.challengeJson) as DirectChallenge)
+          : null,
+      updatedAt: Number(row.updatedAt),
+    };
   }
 
   projects() {

@@ -18,6 +18,7 @@ export async function snapshotDirectory(
   state: string,
   signal: AbortSignal,
   rootIdentity = identity(lstatSync(path)),
+  extraExcludedDirs: readonly string[] = [],
 ): Promise<{ root: string; parent: string; directory: DirectoryTarget }> {
   const statePath = await realpath(state);
   const fromState = relative(statePath, path);
@@ -39,6 +40,9 @@ export async function snapshotDirectory(
   const root = await mkdtemp(join(storage, 'task-'));
   const git = (args: string[], input?: string | Buffer) =>
     runCandidateGit(root, args, { maxBuffer: 8192, signal, input });
+  const extraExcludedSet = new Set(
+    extraExcludedDirs.map((entry) => entry.toLowerCase()),
+  );
   const index: string[] = [];
   const names = new Set<string>();
   let bytes = 0;
@@ -62,6 +66,9 @@ export async function snapshotDirectory(
       }
       if (
         excludedDirectoryEntries.has(child.name.toLowerCase()) ||
+        extraExcludedSet.has(child.name.toLowerCase()) ||
+        child.name.startsWith('.agent-direct-op-') ||
+        child.name === '.agent-local-sandbox' ||
         join(folder, child.name) === statePath ||
         child.isSymbolicLink() ||
         (!child.isFile() && !child.isDirectory())
