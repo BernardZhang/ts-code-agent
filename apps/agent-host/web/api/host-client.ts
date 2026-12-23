@@ -8,11 +8,13 @@ import {
   candidateHistoryResponseSchema,
   candidateReplyPayloadSchema,
   deliveryResultSchema,
+  DIRECT_ARGV_BYTE_LIMIT,
   filePreviewSchema,
   HOST_REQUEST_BODY_LIMIT,
   HostErrorCode,
   hostOverviewSchema,
   modelCatalogSchema,
+  projectExecutionSettingsSchema,
   projectListResponseSchema,
   projectSummarySchema,
   taskDetailSchema,
@@ -23,13 +25,16 @@ import {
   type CreateProjectInput,
   type CreateTaskInput,
   type DeliveryResult,
+  type DirectTaskActionInput,
   type FilePreview,
   type HostOverview,
   type ModelCatalog,
   type PreviewInput,
+  type ProjectExecutionSettings,
   type ProjectSummary,
   type ReviseTaskInput,
   type TaskDetail,
+  type UpdateProjectExecutionInput,
   type UpdateProjectInput,
   type WorkspaceFiles,
 } from '../../src/ui-contract.js';
@@ -45,6 +50,15 @@ export interface HostClient {
     input: UpdateProjectInput,
   ): Promise<ProjectSummary>;
   deleteProject(projectId: string): Promise<void>;
+  getProjectExecution(
+    projectId: string,
+    signal?: AbortSignal,
+  ): Promise<ProjectExecutionSettings>;
+  updateProjectExecution(
+    projectId: string,
+    input: UpdateProjectExecutionInput,
+  ): Promise<ProjectExecutionSettings>;
+  actOnDirectTask(taskId: string, input: DirectTaskActionInput): Promise<void>;
   selectWorkspace(): Promise<string | null>;
   selectProjectFolder(): Promise<string | null>;
   getTask(taskId: string, signal?: AbortSignal): Promise<TaskDetail>;
@@ -211,6 +225,36 @@ export function createHostClient(transport: HostTransport): HostClient {
     },
     async deleteProject(projectId) {
       await sendOk(`/projects/${projectId}/delete`, {});
+    },
+    getProjectExecution(projectId, signal) {
+      return sendJson(
+        `/projects/${projectId}/execution`,
+        projectExecutionSettingsSchema,
+        { method: 'GET', signal },
+      );
+    },
+    updateProjectExecution(projectId, input) {
+      if (
+        input.preset?.argv &&
+        utf8Encoder.encode(JSON.stringify(input.preset.argv)).byteLength >
+          DIRECT_ARGV_BYTE_LIMIT
+      ) {
+        return Promise.reject(
+          new HostRequestError({
+            status: 400,
+            code: HostErrorCode.INVALID_PROJECT,
+            detail: '验证命令参数超过 2048 字节上限。',
+          }),
+        );
+      }
+      return sendJson(
+        `/projects/${projectId}/execution`,
+        projectExecutionSettingsSchema,
+        { method: 'POST', payload: input },
+      );
+    },
+    async actOnDirectTask(taskId, input) {
+      await sendOk(`/tasks/${taskId}/direct`, input);
     },
     async selectWorkspace() {
       if (!transport.selectWorkspace) {

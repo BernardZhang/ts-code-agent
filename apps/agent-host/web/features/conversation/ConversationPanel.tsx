@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import type { TaskDetail } from '../../../src/ui-contract.js';
+import { ExecutionMode, type TaskDetail } from '../../../src/ui-contract.js';
 import type { HostClient, TaskCacheCoordinator } from '../../api/index.js';
 import {
   Message,
@@ -20,6 +20,7 @@ import {
 } from '../../stores/index.js';
 import { useActiveRun, useCancelRun } from '../activity/index.js';
 import { ConversationMap } from './ConversationMap.js';
+import { DirectResultCard } from './DirectResultCard.js';
 import { PromptComposer } from './PromptComposer.js';
 import { useTaskCommands } from './use-task-commands.js';
 
@@ -151,43 +152,55 @@ export function ConversationPanel({
                             : '已生成可审阅的代码变更。'}
                         </p>
                         {taskDetail.feedback.length === 0 ? (
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                            <Badge variant="secondary">
-                              候选 {taskDetail.snapshot.candidateId} · r
-                              {taskDetail.snapshot.revision}
-                            </Badge>
-                            <Badge variant="outline">
-                              审阅 {taskDetail.snapshot.reviewedItemIds.length}{' '}
-                              / {taskDetail.snapshot.reviewItemIds.length}
-                            </Badge>
-                            {taskDetail.changes &&
-                            taskDetail.changes.length > 0 ? (
-                              <span>
-                                变更文件：
-                                {taskDetail.changes
-                                  .map((change) => change.path)
-                                  .join('、')}
-                              </span>
-                            ) : null}
-                            {onOpenExplorer ? (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={onOpenExplorer}
-                              >
-                                查看文件变更
-                              </Button>
-                            ) : null}
-                            {onOpenReview ? (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={onOpenReview}
-                              >
-                                打开审阅
-                              </Button>
-                            ) : null}
-                          </div>
+                          taskDetail.executionMode === ExecutionMode.DIRECT &&
+                          taskDetail.direct ? (
+                            <DirectResultCard
+                              client={client}
+                              taskCache={taskCache}
+                              taskDetail={taskDetail}
+                              onOpenExplorer={onOpenExplorer}
+                              onOpenReview={onOpenReview}
+                            />
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                              <Badge variant="secondary">
+                                候选 {taskDetail.snapshot.candidateId} · r
+                                {taskDetail.snapshot.revision}
+                              </Badge>
+                              <Badge variant="outline">
+                                审阅{' '}
+                                {taskDetail.snapshot.reviewedItemIds.length} /{' '}
+                                {taskDetail.snapshot.reviewItemIds.length}
+                              </Badge>
+                              {taskDetail.changes &&
+                              taskDetail.changes.length > 0 ? (
+                                <span>
+                                  变更文件：
+                                  {taskDetail.changes
+                                    .map((change) => change.path)
+                                    .join('、')}
+                                </span>
+                              ) : null}
+                              {onOpenExplorer ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={onOpenExplorer}
+                                >
+                                  查看文件变更
+                                </Button>
+                              ) : null}
+                              {onOpenReview ? (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={onOpenReview}
+                                >
+                                  打开审阅
+                                </Button>
+                              ) : null}
+                            </div>
+                          )
                         ) : null}
                       </div>
                     </Message>
@@ -222,35 +235,46 @@ export function ConversationPanel({
                         <div className="flex flex-col gap-2">
                           <p className="m-0">已根据这条要求生成修订候选。</p>
                           {isLatest ? (
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                              <Badge variant="secondary">
-                                候选 {taskDetail.snapshot.candidateId} · r
-                                {taskDetail.snapshot.revision}
-                              </Badge>
-                              <Badge variant="outline">
-                                审阅{' '}
-                                {taskDetail.snapshot.reviewedItemIds.length} /{' '}
-                                {taskDetail.snapshot.reviewItemIds.length}
-                              </Badge>
-                              {onOpenExplorer ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={onOpenExplorer}
-                                >
-                                  查看文件变更
-                                </Button>
-                              ) : null}
-                              {onOpenReview ? (
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  onClick={onOpenReview}
-                                >
-                                  打开审阅
-                                </Button>
-                              ) : null}
-                            </div>
+                            taskDetail.executionMode === ExecutionMode.DIRECT &&
+                            taskDetail.direct ? (
+                              <DirectResultCard
+                                client={client}
+                                taskCache={taskCache}
+                                taskDetail={taskDetail}
+                                onOpenExplorer={onOpenExplorer}
+                                onOpenReview={onOpenReview}
+                              />
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                <Badge variant="secondary">
+                                  候选 {taskDetail.snapshot.candidateId} · r
+                                  {taskDetail.snapshot.revision}
+                                </Badge>
+                                <Badge variant="outline">
+                                  审阅{' '}
+                                  {taskDetail.snapshot.reviewedItemIds.length} /{' '}
+                                  {taskDetail.snapshot.reviewItemIds.length}
+                                </Badge>
+                                {onOpenExplorer ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={onOpenExplorer}
+                                  >
+                                    查看文件变更
+                                  </Button>
+                                ) : null}
+                                {onOpenReview ? (
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={onOpenReview}
+                                  >
+                                    打开审阅
+                                  </Button>
+                                ) : null}
+                              </div>
+                            )
                           ) : null}
                         </div>
                       </Message>

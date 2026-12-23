@@ -2,6 +2,7 @@ import type { DeliverySnapshot } from '@ts-code-agent/code-agent';
 import {
   ActivityStatus,
   CandidateCommandKind,
+  ExecutionMode,
   IntentStatus,
   WorkspaceMode,
   type ActivitySnapshot,
@@ -14,9 +15,11 @@ import {
   type HostOverview,
   type ModelCatalog,
   type PreviewInput,
+  type ProjectExecutionSettings,
   type ProjectSummary,
   type ReviseTaskInput,
   type TaskDetail,
+  type UpdateProjectExecutionInput,
   type UpdateProjectInput,
   type WorkspaceFiles,
 } from '../../src/ui-contract.js';
@@ -48,6 +51,7 @@ export interface FakeHostClientControls {
   setOverview(overview: HostOverview): void;
   setTask(detail: TaskDetail): void;
   setProjects(projects: ProjectSummary[]): void;
+  setProjectExecution(settings: ProjectExecutionSettings): void;
   setModels(catalog: ModelCatalog): void;
   setActivity(snapshot: ActivitySnapshot): void;
   override<K extends keyof HostClient>(method: K, impl: HostClient[K]): void;
@@ -75,6 +79,7 @@ export function createFakeHostClient(
     Object.entries(initial.tasks ?? {}),
   );
   let projects: ProjectSummary[] = [...(initial.projects ?? [])];
+  const projectExecutions = new Map<string, ProjectExecutionSettings>();
   let models: ModelCatalog = initial.models ?? {
     models: ['qwen3:8b'],
     defaultModel: 'qwen3:8b',
@@ -141,6 +146,50 @@ export function createFakeHostClient(
     },
     async deleteProject(projectId: string): Promise<void> {
       projects = projects.filter((item) => item.id !== projectId);
+      projectExecutions.delete(projectId);
+    },
+    async getProjectExecution(
+      projectId: string,
+    ): Promise<ProjectExecutionSettings> {
+      const existing = projectExecutions.get(projectId);
+      if (existing) {
+        return existing;
+      }
+      const created: ProjectExecutionSettings = {
+        projectId,
+        executionMode: ExecutionMode.ISOLATED_REVIEW,
+        configRevision: 0,
+        maxRepairs: 1,
+        preset: null,
+        detectedOptions: [],
+        grantSummary: null,
+        capabilities: {
+          staticAvailable: true,
+          localSandboxAvailable: true,
+          dockerAvailable: false,
+        },
+      };
+      projectExecutions.set(projectId, created);
+      return created;
+    },
+    async updateProjectExecution(
+      projectId: string,
+      input: UpdateProjectExecutionInput,
+    ): Promise<ProjectExecutionSettings> {
+      const current = await defaults.getProjectExecution(projectId);
+      const next: ProjectExecutionSettings = {
+        ...current,
+        executionMode: input.executionMode ?? current.executionMode,
+        configRevision: current.configRevision + 1,
+        maxRepairs: input.maxRepairs ?? current.maxRepairs,
+        preset: input.preset !== undefined ? input.preset : current.preset,
+        grantSummary: input.revokeGrant ? null : current.grantSummary,
+      };
+      projectExecutions.set(projectId, next);
+      return next;
+    },
+    async actOnDirectTask(): Promise<void> {
+      return undefined;
     },
     async selectWorkspace() {
       return null;
@@ -243,6 +292,26 @@ export function createFakeHostClient(
     deleteProject(projectId) {
       record('deleteProject', [projectId]);
       return (overrides.deleteProject ?? defaults.deleteProject)(projectId);
+    },
+    getProjectExecution(projectId, signal) {
+      record('getProjectExecution', [projectId, signal]);
+      return (overrides.getProjectExecution ?? defaults.getProjectExecution)(
+        projectId,
+        signal,
+      );
+    },
+    updateProjectExecution(projectId, input) {
+      record('updateProjectExecution', [projectId, input]);
+      return (
+        overrides.updateProjectExecution ?? defaults.updateProjectExecution
+      )(projectId, input);
+    },
+    actOnDirectTask(taskId, input) {
+      record('actOnDirectTask', [taskId, input]);
+      return (overrides.actOnDirectTask ?? defaults.actOnDirectTask)(
+        taskId,
+        input,
+      );
     },
     selectWorkspace() {
       record('selectWorkspace', []);
@@ -350,6 +419,9 @@ export function createFakeHostClient(
     },
     setProjects(next) {
       projects = [...next];
+    },
+    setProjectExecution(settings) {
+      projectExecutions.set(settings.projectId, settings);
     },
     setModels(next) {
       models = next;

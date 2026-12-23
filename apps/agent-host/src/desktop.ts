@@ -28,7 +28,7 @@ const assetPath = /^\/assets\/[a-zA-Z0-9_-]+\.(?:js|css)$/u;
 const taskReadPath =
   /^\/tasks\/[a-z0-9][a-z0-9-]{0,79}(?:\/(?:diff|files|history(?:\/[a-z0-9][a-z0-9-]{0,79}\/diff)?))?$/u;
 const taskWritePath =
-  /^\/tasks\/[a-z0-9][a-z0-9-]{0,79}\/(?:review|approve|verify|revise|resume-delivery|withdraw-delivery)$/u;
+  /^\/tasks\/[a-z0-9][a-z0-9-]{0,79}\/(?:review|approve|verify|revise|direct|resume-delivery|withdraw-delivery)$/u;
 const webRoot = fileURLToPath(new URL('./web/', import.meta.url));
 
 protocol.registerSchemesAsPrivileged([
@@ -188,7 +188,9 @@ async function launch() {
             (body !== undefined ||
               (path !== '/tasks' &&
                 path !== '/projects' &&
-                !/^\/projects\/[0-9a-f-]{36}\/files$/u.test(path) &&
+                !/^\/projects\/[0-9a-f-]{36}\/(?:files|execution)$/u.test(
+                  path,
+                ) &&
                 path !== '/activity' &&
                 path !== '/models' &&
                 path !== '/workspace/files' &&
@@ -196,7 +198,9 @@ async function launch() {
           (method === 'POST' &&
             ((path !== '/tasks' &&
               path !== '/projects' &&
-              !/^\/projects\/[0-9a-f-]{36}\/(?:update|delete)$/u.test(path) &&
+              !/^\/projects\/[0-9a-f-]{36}\/(?:update|delete|execution)$/u.test(
+                path,
+              ) &&
               path !== '/activity/cancel' &&
               path !== '/workspace/preview' &&
               !taskWritePath.test(path)) ||

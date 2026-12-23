@@ -2,7 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import {
   DeliveryReadinessReason,
+  DirectAction,
+  DirectCheckpointStatus,
+  DirectValidationStatus,
+  ExecutionMode,
   IntentStatus,
+  ValidationChannel,
   WorkspaceMode,
   type TaskDetail,
 } from '../../../src/ui-contract.js';
@@ -223,6 +228,31 @@ export function ReviewPanel({
     },
   });
 
+  const directActionMutation = useMutation({
+    mutationFn: (action: DirectAction) =>
+      client.actOnDirectTask(detail.taskId, {
+        action,
+        revision: detail.snapshot.revision,
+        requestId: createApproveRequestId(),
+        ...(detail.direct?.checkpointId
+          ? { checkpointId: detail.direct.checkpointId }
+          : {}),
+      }),
+    retry: false,
+    onSuccess: async () => {
+      setActionError(null);
+      await refreshAfterDelivery();
+    },
+    onError: async (error) => {
+      setActionError(
+        error instanceof HostRequestError
+          ? error.detail || error.message
+          : '直写动作执行失败',
+      );
+      await refreshAfterDelivery();
+    },
+  });
+
   const historyQuery = useQuery({
     queryKey: queryKeys.history(detail.taskId),
     queryFn: ({ signal }) => client.getHistory(detail.taskId, signal),
@@ -269,6 +299,156 @@ export function ReviewPanel({
   const writeStarted =
     Boolean(detail.delivery?.writeStarted) ||
     reasons.includes(DeliveryReadinessReason.DIRECTORY_WRITE_STARTED);
+
+  if (detail.executionMode === ExecutionMode.DIRECT && detail.direct) {
+    const direct = detail.direct;
+    const channelLabel =
+      direct.validationChannel === ValidationChannel.STATIC
+        ? '静态直出'
+        : direct.validationChannel === ValidationChannel.LOCAL_SANDBOX
+          ? '本机工作区检查'
+          : direct.validationChannel === ValidationChannel.DOCKER
+            ? 'Docker 候选树验证'
+            : '未配置通道';
+
+    return (
+      <section
+        aria-label="直写与验证面板"
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-background p-4"
+      >
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center justify-between gap-2">
+              <span>直写状态</span>
+              <Badge variant="secondary">{channelLabel}</Badge>
+            </CardTitle>
+            <CardDescription>{direct.validationSummary}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline">
+                检查点：{direct.checkpointStatus ?? '无'}
+              </Badge>
+              <Badge variant="outline">
+                剩余自动修复：{direct.remainingRepairs}
+              </Badge>
+              {direct.exitCode !== null ? (
+                <Badge
+                  variant={direct.exitCode === 0 ? 'success' : 'destructive'}
+                >
+                  退出码 {direct.exitCode}
+                </Badge>
+              ) : null}
+            </div>
+
+            {direct.conflictPath ? (
+              <p role="alert" className="m-0 text-destructive">
+                冲突路径：{direct.conflictPath}
+              </p>
+            ) : null}
+
+            {direct.writtenPaths.length > 0 ? (
+              <div className="flex flex-col gap-1">
+                <span className="font-medium text-muted-foreground">
+                  已写入文件（{direct.writtenPaths.length}）
+                </span>
+                <ul className="m-0 flex flex-col gap-1 pl-4">
+                  {direct.writtenPaths.map((p) => (
+                    <li key={p}>
+                      <button
+                        type="button"
+                        className="font-mono text-left text-xs text-primary underline-offset-2 hover:underline"
+                        onClick={() => onLocateReviewItem?.(p)}
+                      >
+                        {p}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {actionError ? (
+              <p role="alert" className="m-0 text-destructive">
+                {actionError}
+              </p>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-2">
+              {direct.canVerify ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={disconnected || directActionMutation.isPending}
+                  onClick={() =>
+                    directActionMutation.mutate(DirectAction.VERIFY)
+                  }
+                >
+                  重新验证
+                </Button>
+              ) : null}
+              {direct.canResume ? (
+                <Button
+                  size="sm"
+                  variant="default"
+                  disabled={disconnected || directActionMutation.isPending}
+                  onClick={() =>
+                    directActionMutation.mutate(DirectAction.RESUME)
+                  }
+                >
+                  恢复挂起写入
+                </Button>
+              ) : null}
+              {direct.canUndo ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={disconnected || directActionMutation.isPending}
+                  onClick={() => directActionMutation.mutate(DirectAction.UNDO)}
+                >
+                  撤销本次修改
+                </Button>
+              ) : null}
+              {direct.validationStatus === DirectValidationStatus.FAILED &&
+              onUseFailureForRevision ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    onUseFailureForRevision(
+                      buildFailureRevisionPrompt(
+                        direct.exitCode,
+                        direct.output,
+                      ),
+                    )
+                  }
+                >
+                  将报错填入返工输入
+                </Button>
+              ) : null}
+            </div>
+
+            {direct.output ? (
+              <div className="flex flex-col gap-1">
+                <span className="font-medium text-muted-foreground">
+                  验证输出{direct.truncated ? '（已截断至 64 KiB）' : ''}
+                </span>
+                <pre className="m-0 max-h-60 overflow-auto whitespace-pre-wrap rounded bg-surface-subtle p-2 font-mono text-xs text-foreground">
+                  {direct.output}
+                </pre>
+              </div>
+            ) : null}
+
+            {direct.checkpointStatus === DirectCheckpointStatus.UNDONE ? (
+              <p className="m-0 text-muted-foreground">
+                本次直写修改已撤销并恢复原工作区内容。
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+      </section>
+    );
+  }
 
   const reviewedSet = new Set(detail.snapshot.reviewedItemIds);
   const visibleReviewItemIds = selectedFile

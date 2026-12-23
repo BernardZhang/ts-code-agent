@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ClipboardCheck,
   FolderOpen,
@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { useStore } from 'zustand';
+import { ExecutionMode } from '../../src/ui-contract.js';
 import type { ProjectSummary } from '../../src/workspace-contract.js';
 import { queryKeys } from '../api/index.js';
 import { Badge, Button } from '../components/ui/index.js';
@@ -74,6 +75,18 @@ export function App() {
   const activeProject = location.projectId
     ? (projects.find((item) => item.id === location.projectId) ?? null)
     : null;
+  const projectExecutionQuery = useQuery({
+    queryKey: activeProject
+      ? queryKeys.projectExecution(activeProject.id)
+      : ['projectExecution', 'none'],
+    enabled: Boolean(activeProject?.id),
+    queryFn: ({ signal }) =>
+      client.getProjectExecution(activeProject!.id, signal),
+  });
+  const effectiveMode =
+    taskDetailQuery.data?.executionMode ??
+    projectExecutionQuery.data?.executionMode ??
+    null;
   const activeWorkspace =
     taskDetailQuery.data?.workspace ??
     activeProject?.workspace ??
@@ -105,6 +118,19 @@ export function App() {
               <span className="truncate text-xs text-muted-foreground">
                 {activeWorkspace?.path ?? '尚未选择工作区'}
               </span>
+              {effectiveMode ? (
+                <Badge
+                  variant={
+                    effectiveMode === ExecutionMode.DIRECT
+                      ? 'secondary'
+                      : 'outline'
+                  }
+                >
+                  {effectiveMode === ExecutionMode.DIRECT
+                    ? '直写模式'
+                    : '审阅隔离'}
+                </Badge>
+              ) : null}
               {isDesktop ? (
                 <Button
                   size="sm"
@@ -149,7 +175,9 @@ export function App() {
                   onClick={() => setShowReview((prev) => !prev)}
                 >
                   <ClipboardCheck aria-hidden="true" className="h-3.5 w-3.5" />
-                  审阅与交付
+                  {taskDetailQuery.data?.executionMode === ExecutionMode.DIRECT
+                    ? '直写与验证'
+                    : '审阅与交付'}
                 </Button>
               </div>
               <Badge variant={conn.variant}>{conn.label}</Badge>
@@ -240,7 +268,9 @@ export function App() {
                 setShowExplorer(true);
               }}
               onUseFailureForRevision={(text) => {
-                conversationStore.getState().editInput(scopeKey(location), text);
+                conversationStore
+                  .getState()
+                  .editInput(scopeKey(location), text);
               }}
             />
           ) : null

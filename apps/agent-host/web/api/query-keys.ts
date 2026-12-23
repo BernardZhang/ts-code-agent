@@ -1,6 +1,8 @@
 export const queryKeys = {
   overview: () => ['overview'] as const,
   projects: () => ['projects'] as const,
+  projectExecution: (projectId: string) =>
+    ['projectExecution', projectId] as const,
   models: () => ['models'] as const,
   task: (taskId: string) => ['task', taskId] as const,
   candidateFiles: (taskId: string, candidateId: string) =>

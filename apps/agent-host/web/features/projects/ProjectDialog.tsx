@@ -1,5 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent } from 'react';
+import {
+  ExecutionMode,
+  type ValidationPreset,
+} from '../../../src/ui-contract.js';
 import {
   WorkspaceEntryKind,
   type ProjectSummary,
@@ -7,6 +11,7 @@ import {
 } from '../../../src/workspace-contract.js';
 import { queryKeys, type HostClient } from '../../api/index.js';
 import {
+  Badge,
   Button,
   Dialog,
   DialogContent,
@@ -52,6 +57,46 @@ export function ProjectDialog({
   const [folder, setFolder] = useState('');
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
+  const [executionMode, setExecutionMode] = useState<ExecutionMode>(
+    ExecutionMode.ISOLATED_REVIEW,
+  );
+  const [maxRepairs, setMaxRepairs] = useState<string>('1');
+  const [selectedPresetIndex, setSelectedPresetIndex] = useState<string>('');
+  const queryClient = useQueryClient();
+
+  const executionQuery = useQuery({
+    queryKey: editingProject
+      ? queryKeys.projectExecution(editingProject.id)
+      : ['projectExecution', 'none'],
+    enabled: open && isEditing && Boolean(editingProject?.id),
+    queryFn: ({ signal }) =>
+      client.getProjectExecution(editingProject!.id, signal),
+  });
+
+  const updateExecution = useMutation({
+    mutationFn: (input: {
+      projectId: string;
+      expectedConfigRevision: number;
+      executionMode?: ExecutionMode;
+      maxRepairs?: number;
+      preset?: ValidationPreset | null;
+      revokeGrant?: boolean;
+    }) =>
+      client.updateProjectExecution(input.projectId, {
+        expectedConfigRevision: input.expectedConfigRevision,
+        ...(input.executionMode ? { executionMode: input.executionMode } : {}),
+        ...(input.maxRepairs !== undefined
+          ? { maxRepairs: input.maxRepairs }
+          : {}),
+        ...(input.preset !== undefined ? { preset: input.preset } : {}),
+        ...(input.revokeGrant ? { revokeGrant: true } : {}),
+      }),
+    onSuccess: async (_data, vars) => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.projectExecution(vars.projectId),
+      });
+    },
+  });
 
   useEffect(() => {
     if (!open) {
@@ -63,6 +108,27 @@ export function ProjectDialog({
     setFolder('');
     setError('');
   }, [editingProject, open]);
+
+  useEffect(() => {
+    const data = executionQuery.data;
+    if (!data) {
+      return;
+    }
+    setExecutionMode(data.executionMode);
+    setMaxRepairs(String(data.maxRepairs));
+    if (!data.preset) {
+      setSelectedPresetIndex('');
+    } else {
+      const idx = data.detectedOptions.findIndex(
+        (opt) =>
+          opt.channel === data.preset?.channel &&
+          JSON.stringify(opt.argv ?? null) ===
+            JSON.stringify(data.preset?.argv ?? null) &&
+          (opt.entryPath ?? null) === (data.preset?.entryPath ?? null),
+      );
+      setSelectedPresetIndex(idx >= 0 ? String(idx) : 'current');
+    }
+  }, [executionQuery.data]);
 
   const createProject = useCreateProjectMutation(client);
   const updateProject = useUpdateProjectMutation(client);
@@ -79,7 +145,11 @@ export function ProjectDialog({
     queryFn: ({ signal }) => client.getWorkspaceFiles(undefined, signal),
   });
 
-  const busy = picking || createProject.isPending || updateProject.isPending;
+  const busy =
+    picking ||
+    createProject.isPending ||
+    updateProject.isPending ||
+    updateExecution.isPending;
 
   async function handlePickFolder() {
     setPicking(true);
@@ -116,6 +186,36 @@ export function ProjectDialog({
                 : {}),
           },
         });
+        const execData = executionQuery.data;
+        if (execData) {
+          let nextPreset: ValidationPreset | null | undefined;
+          if (selectedPresetIndex === '') {
+            nextPreset = null;
+          } else if (selectedPresetIndex === 'current') {
+            nextPreset = execData.preset;
+          } else {
+            const opt = execData.detectedOptions[Number(selectedPresetIndex)];
+            if (opt) {
+              nextPreset = {
+                channel: opt.channel,
+                label: opt.label,
+                ...(opt.argv ? { argv: opt.argv } : {}),
+                ...(opt.entryPath ? { entryPath: opt.entryPath } : {}),
+                ...(opt.image ? { image: opt.image } : {}),
+              };
+            }
+          }
+          const parsedRepairs = Number(maxRepairs);
+          await updateExecution.mutateAsync({
+            projectId: editingProject.id,
+            expectedConfigRevision: execData.configRevision,
+            executionMode,
+            ...(Number.isInteger(parsedRepairs)
+              ? { maxRepairs: parsedRepairs }
+              : {}),
+            ...(nextPreset !== undefined ? { preset: nextPreset } : {}),
+          });
+        }
         onUpdated?.(updated);
         onOpenChange(false);
         return;
@@ -231,6 +331,153 @@ export function ProjectDialog({
               ) : null}
             </label>
           )}
+
+          {isEditing && executionQuery.data ? (
+            <div className="flex flex-col gap-3 rounded-md border border-border bg-surface-subtle p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">
+                  执行模式与验证设置
+                </span>
+                <div className="flex items-center gap-1">
+                  <Badge
+                    variant={
+                      executionQuery.data.capabilities.localSandboxAvailable
+                        ? 'success'
+                        : 'secondary'
+                    }
+                  >
+                    本机沙箱
+                    {executionQuery.data.capabilities.localSandboxAvailable
+                      ? '可用'
+                      : '不可用'}
+                  </Badge>
+                  <Badge
+                    variant={
+                      executionQuery.data.capabilities.dockerAvailable
+                        ? 'success'
+                        : 'secondary'
+                    }
+                  >
+                    Docker
+                    {executionQuery.data.capabilities.dockerAvailable
+                      ? '可用'
+                      : '不可用'}
+                  </Badge>
+                </div>
+              </div>
+
+              <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
+                <span>执行模式</span>
+                <Select
+                  aria-label="执行模式"
+                  disabled={busy}
+                  value={executionMode}
+                  onValueChange={(val) =>
+                    setExecutionMode(val as ExecutionMode)
+                  }
+                  options={[
+                    {
+                      value: ExecutionMode.ISOLATED_REVIEW,
+                      label: '审阅隔离（默认，需审阅批准后写入）',
+                    },
+                    {
+                      value: ExecutionMode.DIRECT,
+                      label: '直写模式（直接落盘，支持一键 Undo 与验证）',
+                    },
+                  ]}
+                />
+                <small className="text-xs text-muted-foreground">
+                  切换模式仅影响后续新任务，已创建的任务保持原模式。
+                </small>
+              </label>
+
+              {executionMode === ExecutionMode.DIRECT ? (
+                <>
+                  <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
+                    <span>验证预设</span>
+                    <Select
+                      aria-label="验证预设"
+                      disabled={busy}
+                      value={selectedPresetIndex}
+                      onValueChange={setSelectedPresetIndex}
+                      options={[
+                        {
+                          value: '',
+                          label: '自动（静态 HTML 直出 / 不自动运行命令）',
+                        },
+                        ...(executionQuery.data.preset &&
+                        selectedPresetIndex === 'current'
+                          ? [
+                              {
+                                value: 'current',
+                                label:
+                                  executionQuery.data.preset.label ??
+                                  `${executionQuery.data.preset.channel}: ${executionQuery.data.preset.argv?.join(' ') ?? executionQuery.data.preset.entryPath ?? ''}`,
+                              },
+                            ]
+                          : []),
+                        ...executionQuery.data.detectedOptions.map(
+                          (opt, index) => ({
+                            value: String(index),
+                            label: `${opt.label} · ${opt.reason}`,
+                          }),
+                        ),
+                      ]}
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-xs font-medium text-foreground">
+                    <span>失败自动修复轮数</span>
+                    <Select
+                      aria-label="失败自动修复轮数"
+                      disabled={busy}
+                      value={maxRepairs}
+                      onValueChange={setMaxRepairs}
+                      options={[
+                        { value: '0', label: '0 次（不自动修复）' },
+                        { value: '1', label: '1 次（默认）' },
+                        { value: '2', label: '2 次' },
+                        { value: '3', label: '3 次（上限）' },
+                      ]}
+                    />
+                  </label>
+
+                  {executionQuery.data.grantSummary ? (
+                    <div className="flex items-center justify-between gap-2 rounded border border-border bg-background px-2.5 py-1.5 text-xs">
+                      <span className="truncate text-muted-foreground">
+                        已记住命令：
+                        <code className="font-mono text-foreground">
+                          {executionQuery.data.grantSummary.argv.join(' ')}
+                        </code>
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() =>
+                          updateExecution.mutate({
+                            projectId: editingProject.id,
+                            expectedConfigRevision:
+                              executionQuery.data!.configRevision,
+                            revokeGrant: true,
+                          })
+                        }
+                      >
+                        撤销项目授权
+                      </Button>
+                    </div>
+                  ) : null}
+
+                  {!executionQuery.data.capabilities.localSandboxAvailable &&
+                  executionQuery.data.capabilities.localSandboxReason ? (
+                    <small className="text-xs text-muted-foreground">
+                      {executionQuery.data.capabilities.localSandboxReason}
+                    </small>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          ) : null}
 
           {error ? (
             <p

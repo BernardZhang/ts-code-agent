@@ -112,6 +112,8 @@ export function useTaskCommands({
             conversationStore.getState().clearScope(scope);
             await Promise.all([
               queryClient.invalidateQueries({ queryKey: queryKeys.overview() }),
+              queryClient.invalidateQueries({ queryKey: ['workspaceFiles'] }),
+              queryClient.invalidateQueries({ queryKey: ['preview'] }),
               taskCache.refreshTask(queryClient, client, result.taskId),
             ]);
           }
@@ -139,6 +141,8 @@ export function useTaskCommands({
         if (result.kind === CandidateCommandKind.CANDIDATE) {
           await Promise.all([
             queryClient.invalidateQueries({ queryKey: queryKeys.overview() }),
+            queryClient.invalidateQueries({ queryKey: ['workspaceFiles'] }),
+            queryClient.invalidateQueries({ queryKey: ['preview'] }),
             taskCache.refreshTask(queryClient, client, location.taskId),
             queryClient.invalidateQueries({
               queryKey: queryKeys.history(location.taskId),
