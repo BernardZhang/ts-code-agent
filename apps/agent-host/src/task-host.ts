@@ -4,9 +4,13 @@ import { dirname, relative, sep } from 'node:path';
 import { checkedPath, validateRoot } from './directory-path.js';
 import type { ReadModelCatalog } from './model-catalog.js';
 import {
+  DirectValidationStatus,
+  directTaskActionInputSchema,
+  ExecutionMode,
   HOST_REQUEST_BODY_LIMIT,
   HostErrorCode,
   TASK_REPLY_CONTEXT_LIMIT,
+  updateProjectExecutionInputSchema,
 } from './ui-contract.js';
 import {
   readWorkspacePreview,
@@ -54,10 +58,14 @@ import {
   WorkspaceAccessError,
   type ResolvedWorkspace,
 } from './workspace.js';
-import { TaskStateStore, type RegisteredTask } from './task-state.js';
+import {
+  ProjectMutationConflictKind,
+  TaskStateStore,
+  type RegisteredTask,
+} from './task-state.js';
 
 const TASK_PATH =
-  /^\/api\/tasks\/([a-z0-9][a-z0-9-]{0,79})(?:\/(diff|files|approve|review|verify|revise|history|resume-delivery|withdraw-delivery))?$/u;
+  /^\/api\/tasks\/([a-z0-9][a-z0-9-]{0,79})(?:\/(diff|files|approve|review|verify|revise|history|resume-delivery|withdraw-delivery|direct))?$/u;
 const HISTORICAL_DIFF =
   /^\/api\/tasks\/([a-z0-9][a-z0-9-]{0,79})\/history\/([a-z0-9][a-z0-9-]{0,79})\/diff$/u;
 const MAX_REVISIONS_PER_TASK = 3;
@@ -121,6 +129,9 @@ export async function createTaskHost(
   readModelCatalog?: ReadModelCatalog,
   readPickedProjectWorkspace?: () => ResolvedWorkspace | undefined,
   readDefaultRunner = () => (canRunTask() ? runTask : undefined),
+  createProjectRunner?: (
+    project: NonNullable<ReturnType<TaskStateStore['project']>>,
+  ) => RunTask | undefined,
 ) {
   const activity = new RunActivity(databasePath);
   let tasks: TaskStateStore;
@@ -215,6 +226,9 @@ export async function createTaskHost(
   function projectRunner(
     project: NonNullable<ReturnType<TaskStateStore['project']>>,
   ) {
+    if (createProjectRunner) {
+      return createProjectRunner(project);
+    }
     return configuredTaskRunner(
       dirname(databasePath),
       {
@@ -324,6 +338,7 @@ export async function createTaskHost(
           workspace: z.string().min(1).max(8192).optional(),
           folder: z.string().max(4096).optional(),
           picked: z.boolean().optional(),
+          expectedConfigRevision: z.number().int().nonnegative().optional(),
         }),
       );
       if (contentType !== 'application/json' || !input) {
@@ -333,12 +348,29 @@ export async function createTaskHost(
       if (!existing) {
         return json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
       }
+      const mapConflict = (kind: ProjectMutationConflictKind) => {
+        if (kind === ProjectMutationConflictKind.NOT_FOUND) {
+          return json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
+        }
+        if (kind === ProjectMutationConflictKind.PENDING_OPERATION) {
+          return json(409, { code: HostErrorCode.PENDING_OPERATION_EXISTS });
+        }
+        return json(409, { code: HostErrorCode.STALE_REVISION });
+      };
       if (input.workspace === undefined && input.folder === undefined) {
-        const updated = tasks.updateProject(projectUpdateId, input.name);
-        return updated
-          ? json(200, publicProject(updated))
-          : json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
+        const updated = tasks.updateProject(
+          projectUpdateId,
+          input.name,
+          undefined,
+          input.expectedConfigRevision,
+        );
+        return updated.ok
+          ? json(200, publicProject(updated.value))
+          : mapConflict(updated.kind);
       }
+      const capturedRevision =
+        input.expectedConfigRevision ??
+        tasks.getProjectExecutionConfig(projectUpdateId).configRevision;
       const current = input.picked
         ? readPickedProjectWorkspace?.()
         : workspace?.();
@@ -370,13 +402,59 @@ export async function createTaskHost(
           projectUpdateId,
           input.name,
           selected,
+          capturedRevision,
         );
-        return updated
-          ? json(200, publicProject(updated))
-          : json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
+        return updated.ok
+          ? json(200, publicProject(updated.value))
+          : mapConflict(updated.kind);
       } catch {
         return json(422, { code: HostErrorCode.WORKSPACE_ACCESS_FAILED });
       }
+    }
+    const projectExecutionId =
+      /^\/api\/projects\/([0-9a-f-]{36})\/execution$/u.exec(path)?.[1];
+    if (method === 'GET' && projectExecutionId) {
+      const existing = tasks.project(projectExecutionId);
+      if (!existing) {
+        return json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
+      }
+      const config = tasks.getProjectExecutionConfig(projectExecutionId);
+      return json(200, {
+        ...config,
+        detectedOptions: [],
+        capabilities: {
+          staticAvailable: true,
+          localSandboxAvailable: false,
+          dockerAvailable: Boolean(verifier),
+        },
+      });
+    }
+    if (method === 'POST' && projectExecutionId) {
+      if (contentType !== 'application/json') {
+        return json(415, { code: HostErrorCode.JSON_REQUIRED });
+      }
+      const input = parseBody(body, updateProjectExecutionInputSchema);
+      if (!input) {
+        return json(400, { code: HostErrorCode.INVALID_PROJECT });
+      }
+      const updated = tasks.updateProjectExecutionConfig(
+        projectExecutionId,
+        input,
+      );
+      if (!updated.ok) {
+        return updated.kind === ProjectMutationConflictKind.NOT_FOUND
+          ? json(404, { code: HostErrorCode.PROJECT_NOT_FOUND })
+          : json(409, { code: HostErrorCode.STALE_REVISION });
+      }
+      return json(200, {
+        ...updated.value,
+        detectedOptions: [],
+        capabilities: {
+          staticAvailable: true,
+          localSandboxAvailable: false,
+          dockerAvailable: Boolean(verifier),
+        },
+      });
     }
     const projectDeleteId = /^\/api\/projects\/([0-9a-f-]{36})\/delete$/u.exec(
       path,
@@ -385,8 +463,11 @@ export async function createTaskHost(
       if (contentType !== 'application/json') {
         return json(400, { code: HostErrorCode.JSON_REQUIRED });
       }
-      if (!tasks.deleteProject(projectDeleteId)) {
-        return json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
+      const deleted = tasks.deleteProject(projectDeleteId);
+      if (!deleted.ok) {
+        return deleted.kind === ProjectMutationConflictKind.PENDING_OPERATION
+          ? json(409, { code: HostErrorCode.PENDING_OPERATION_EXISTS })
+          : json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
       }
       return json(200, { ok: true });
     }
@@ -485,6 +566,23 @@ export async function createTaskHost(
       if (input.projectId && !project) {
         return json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
       }
+      const projectExecution = project
+        ? tasks.getProjectExecutionConfig(project.id)
+        : undefined;
+      const executionMode =
+        projectExecution?.executionMode ?? ExecutionMode.ISOLATED_REVIEW;
+      if (executionMode === ExecutionMode.DIRECT) {
+        if (!input.runRequestId) {
+          return json(400, {
+            code: HostErrorCode.RUN_REQUEST_ID_REQUIRED,
+            detail: '直写模式必须提供 runRequestId。',
+          });
+        }
+        const existingRun = tasks.findDirectRunRequest(input.runRequestId);
+        if (existingRun) {
+          return json(201, { taskId: existingRun.taskId });
+        }
+      }
       const run = project ? projectRunner(project) : readDefaultRunner();
       if (!run) {
         return json(503, { code: HostErrorCode.WORKSPACE_NOT_CONFIGURED });
@@ -521,6 +619,31 @@ export async function createTaskHost(
           project?.id,
           activity.inputTokens(id),
         );
+        if (project && executionMode === ExecutionMode.DIRECT) {
+          const latestProject = tasks.project(project.id);
+          const latestExec = tasks.getProjectExecutionConfig(project.id);
+          if (
+            !latestProject ||
+            latestProject.workspace.identity !== project.workspace.identity ||
+            latestExec.configRevision !== projectExecution?.configRevision
+          ) {
+            return json(409, { code: HostErrorCode.STALE_REVISION });
+          }
+          tasks.lockTaskExecutionMode(
+            candidate.taskId,
+            ExecutionMode.DIRECT,
+            latestExec.configRevision,
+            project.workspace.identity,
+            input.runRequestId,
+          );
+          if (input.runRequestId) {
+            tasks.recordDirectRunRequest(
+              input.runRequestId,
+              candidate.taskId,
+              candidate.task.snapshot.revision,
+            );
+          }
+        }
         completed = true;
         tasks.forgetCandidate(
           candidate.task.root,
@@ -591,6 +714,7 @@ export async function createTaskHost(
 
     if (method === 'GET') {
       const task = tasks.read(taskId);
+      const taskModeRecord = tasks.getTaskExecutionMode(taskId);
       if (!action) {
         const delivery = intents.latest(taskId);
         const directoryWriteStarted =
@@ -606,6 +730,7 @@ export async function createTaskHost(
         return json(200, {
           taskId,
           ...(project ? { projectId: project.id } : {}),
+          executionMode: taskModeRecord.executionMode,
           parent: task.parent,
           workspace: {
             path: task.directory?.path ?? task.root,
@@ -641,6 +766,29 @@ export async function createTaskHost(
             : null,
           currentPolicyId: verifier?.policyId ?? null,
           deliveryReadiness,
+          ...(taskModeRecord.executionMode === ExecutionMode.DIRECT
+            ? {
+                direct: {
+                  checkpointId: null,
+                  checkpointStatus: null,
+                  writtenPaths: [],
+                  conflictPath: null,
+                  validationChannel: null,
+                  validationStatus: DirectValidationStatus.IDLE,
+                  validationSummary: '等待直写落盘。',
+                  exitCode: null,
+                  elapsedMs: null,
+                  output: '',
+                  truncated: false,
+                  remainingRepairs: 0,
+                  entryPath: null,
+                  canUndo: false,
+                  canResume: false,
+                  canVerify: false,
+                  pendingChallenge: null,
+                },
+              }
+            : {}),
         });
       }
       if (action === 'history') {
@@ -791,6 +939,42 @@ export async function createTaskHost(
         }
         activity.finish(id, completed, failureDetail);
       }
+    }
+    const taskMode = tasks.getTaskExecutionMode(taskId).executionMode;
+    if (
+      method === 'POST' &&
+      action === 'direct' &&
+      taskMode !== ExecutionMode.DIRECT
+    ) {
+      return json(409, { code: HostErrorCode.EXECUTION_MODE_MISMATCH });
+    }
+    if (
+      method === 'POST' &&
+      (action === 'review' ||
+        action === 'verify' ||
+        action === 'approve' ||
+        action === 'resume-delivery' ||
+        action === 'withdraw-delivery') &&
+      taskMode === ExecutionMode.DIRECT
+    ) {
+      return json(409, { code: HostErrorCode.EXECUTION_MODE_MISMATCH });
+    }
+    if (method === 'POST' && action === 'direct') {
+      if (contentType !== 'application/json') {
+        return json(415, { code: HostErrorCode.JSON_REQUIRED });
+      }
+      const input = parseBody(body, directTaskActionInputSchema);
+      if (!input) {
+        return json(400, { code: HostErrorCode.INVALID_TASK });
+      }
+      const task = tasks.read(taskId);
+      if (task.snapshot.revision !== input.revision) {
+        return json(409, { code: HostErrorCode.STALE_REVISION });
+      }
+      return json(409, {
+        code: HostErrorCode.CHECKPOINT_CONFLICT,
+        detail: '当前任务尚无可执行直写动作的检查点。',
+      });
     }
     if (
       method === 'POST' &&

@@ -8,6 +8,59 @@ import { z } from 'zod';
 import { IntentStatus } from './delivery-intents.js';
 import type { DirectoryTarget } from './directory-path.js';
 import { openHostState } from './host-state-db.js';
+import {
+  DirectCheckpointStatus,
+  ExecutionMode,
+  projectGrantSummarySchema,
+  validationPresetSchema,
+  type ProjectGrantSummary,
+  type UpdateProjectExecutionInput,
+  type ValidationPreset,
+} from './ui-contract.js';
+
+export interface ProjectExecutionConfigRecord {
+  projectId: string;
+  executionMode: ExecutionMode;
+  configRevision: number;
+  maxRepairs: number;
+  preset: ValidationPreset | null;
+  grantSummary: ProjectGrantSummary | null;
+}
+
+export interface TaskExecutionModeRecord {
+  taskId: string;
+  executionMode: ExecutionMode;
+  projectConfigRevision: number;
+  workspaceIdentity: string;
+  runRequestId: string | null;
+}
+
+export enum ProjectMutationConflictKind {
+  NOT_FOUND = 'not_found',
+  STALE_REVISION = 'stale_revision',
+  PENDING_OPERATION = 'pending_operation',
+}
+
+export type ProjectMutationResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; kind: ProjectMutationConflictKind };
+
+const executionConfigRowSchema = z.strictObject({
+  projectId: z.string(),
+  executionMode: z.enum(ExecutionMode),
+  configRevision: z.number().int().nonnegative(),
+  maxRepairs: z.number().int().min(0).max(3),
+  presetJson: z.string().nullable(),
+  grantJson: z.string().nullable(),
+});
+
+const taskExecutionRowSchema = z.strictObject({
+  taskId: z.string(),
+  executionMode: z.enum(ExecutionMode),
+  projectConfigRevision: z.number().int().nonnegative(),
+  workspaceIdentity: z.string(),
+  runRequestId: z.string().nullable(),
+});
 
 const id = z.string().min(1).max(128);
 const oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u);
@@ -198,40 +251,294 @@ export class TaskStateStore {
     return readProject(record);
   }
 
-  updateProject(id: string, name: string, workspace?: ResolvedWorkspace) {
-    const existing = this.project(id);
-    if (!existing) {
-      return undefined;
-    }
-    const nextWorkspace = workspace ?? existing.workspace;
-    const record = projectSchema.parse({
-      id,
-      name,
-      ...nextWorkspace,
-    });
-    this.db
-      .prepare(
-        'UPDATE projects SET name = ?, path = ?, mode = ?, identity = ? WHERE id = ?',
-      )
-      .run(record.name, record.path, record.mode, record.identity, id);
-    return readProject(record);
-  }
-
-  deleteProject(id: string): boolean {
-    const existing = this.project(id);
-    if (!existing) {
-      return false;
-    }
+  updateProject(
+    id: string,
+    name: string,
+    workspace?: ResolvedWorkspace,
+    expectedConfigRevision?: number,
+  ): ProjectMutationResult<ReturnType<typeof readProject>> {
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.db.prepare('DELETE FROM task_projects WHERE projectId = ?').run(id);
-      this.db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+      const existing = this.project(id);
+      if (!existing) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, kind: ProjectMutationConflictKind.NOT_FOUND };
+      }
+      const config = this.getProjectExecutionConfig(id);
+      if (
+        expectedConfigRevision !== undefined &&
+        config.configRevision !== expectedConfigRevision
+      ) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, kind: ProjectMutationConflictKind.STALE_REVISION };
+      }
+      const isRebind =
+        workspace !== undefined &&
+        (workspace.path !== existing.workspace.path ||
+          workspace.identity !== existing.workspace.identity);
+      if (
+        isRebind &&
+        this.hasPendingOperationsForRoot(existing.workspace.path)
+      ) {
+        this.db.exec('ROLLBACK');
+        return {
+          ok: false,
+          kind: ProjectMutationConflictKind.PENDING_OPERATION,
+        };
+      }
+      const nextWorkspace = workspace ?? existing.workspace;
+      const record = projectSchema.parse({
+        id,
+        name,
+        ...nextWorkspace,
+      });
+      this.db
+        .prepare(
+          'UPDATE projects SET name = ?, path = ?, mode = ?, identity = ? WHERE id = ?',
+        )
+        .run(record.name, record.path, record.mode, record.identity, id);
+      if (isRebind) {
+        const nextRev = config.configRevision + 1;
+        this.db
+          .prepare(
+            `INSERT INTO project_execution_configs (projectId, executionMode, configRevision, maxRepairs, presetJson, grantJson)
+             VALUES (?, ?, ?, ?, NULL, NULL)
+             ON CONFLICT(projectId) DO UPDATE SET
+               configRevision = excluded.configRevision,
+               presetJson = NULL,
+               grantJson = NULL`,
+          )
+          .run(id, config.executionMode, nextRev, config.maxRepairs);
+      }
       this.db.exec('COMMIT');
-      return true;
+      return { ok: true, value: readProject(record) };
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  deleteProject(id: string): ProjectMutationResult<true> {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = this.project(id);
+      if (!existing) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, kind: ProjectMutationConflictKind.NOT_FOUND };
+      }
+      if (this.hasPendingOperationsForRoot(existing.workspace.path)) {
+        this.db.exec('ROLLBACK');
+        return {
+          ok: false,
+          kind: ProjectMutationConflictKind.PENDING_OPERATION,
+        };
+      }
+      this.db.prepare('DELETE FROM task_projects WHERE projectId = ?').run(id);
+      this.db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+      this.db.exec('COMMIT');
+      return { ok: true, value: true };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  hasPendingOperationsForRoot(rootPath: string): boolean {
+    const pendingDirect = this.db
+      .prepare(
+        'SELECT 1 FROM direct_checkpoints WHERE root = ? AND status IN (?, ?) LIMIT 1',
+      )
+      .get(
+        rootPath,
+        DirectCheckpointStatus.PENDING,
+        DirectCheckpointStatus.CONFLICT,
+      );
+    if (pendingDirect) {
+      return true;
+    }
+    const pendingDelivery = this.db
+      .prepare(
+        `SELECT 1 FROM delivery_intents di
+         JOIN tasks t ON t.id = di.taskId
+         WHERE di.status = ? AND (t.root = ? OR json_extract(t.directory, '$.path') = ?)
+         LIMIT 1`,
+      )
+      .get(IntentStatus.PENDING, rootPath, rootPath);
+    return Boolean(pendingDelivery);
+  }
+
+  getProjectExecutionConfig(projectId: string): ProjectExecutionConfigRecord {
+    const row = this.db
+      .prepare(
+        'SELECT projectId, executionMode, configRevision, maxRepairs, presetJson, grantJson FROM project_execution_configs WHERE projectId = ?',
+      )
+      .get(projectId);
+    if (!row) {
+      return {
+        projectId,
+        executionMode: ExecutionMode.ISOLATED_REVIEW,
+        configRevision: 0,
+        maxRepairs: 1,
+        preset: null,
+        grantSummary: null,
+      };
+    }
+    const parsed = executionConfigRowSchema.parse(row);
+    return {
+      projectId: parsed.projectId,
+      executionMode: parsed.executionMode,
+      configRevision: parsed.configRevision,
+      maxRepairs: parsed.maxRepairs,
+      preset: parsed.presetJson
+        ? validationPresetSchema.parse(JSON.parse(parsed.presetJson))
+        : null,
+      grantSummary: parsed.grantJson
+        ? projectGrantSummarySchema.parse(JSON.parse(parsed.grantJson))
+        : null,
+    };
+  }
+
+  updateProjectExecutionConfig(
+    projectId: string,
+    input: UpdateProjectExecutionInput,
+  ): ProjectMutationResult<ProjectExecutionConfigRecord> {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = this.project(projectId);
+      if (!existing) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, kind: ProjectMutationConflictKind.NOT_FOUND };
+      }
+      const current = this.getProjectExecutionConfig(projectId);
+      if (current.configRevision !== input.expectedConfigRevision) {
+        this.db.exec('ROLLBACK');
+        return { ok: false, kind: ProjectMutationConflictKind.STALE_REVISION };
+      }
+      const nextMode = input.executionMode ?? current.executionMode;
+      const nextMaxRepairs = input.maxRepairs ?? current.maxRepairs;
+      const presetChanged = input.preset !== undefined;
+      const nextPreset = presetChanged
+        ? (input.preset ?? null)
+        : current.preset;
+      const nextGrant =
+        input.revokeGrant || presetChanged ? null : current.grantSummary;
+      const nextRev = current.configRevision + 1;
+
+      this.db
+        .prepare(
+          `INSERT INTO project_execution_configs (projectId, executionMode, configRevision, maxRepairs, presetJson, grantJson)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(projectId) DO UPDATE SET
+             executionMode = excluded.executionMode,
+             configRevision = excluded.configRevision,
+             maxRepairs = excluded.maxRepairs,
+             presetJson = excluded.presetJson,
+             grantJson = excluded.grantJson`,
+        )
+        .run(
+          projectId,
+          nextMode,
+          nextRev,
+          nextMaxRepairs,
+          nextPreset ? JSON.stringify(nextPreset) : null,
+          nextGrant ? JSON.stringify(nextGrant) : null,
+        );
+      this.db.exec('COMMIT');
+      return {
+        ok: true,
+        value: {
+          projectId,
+          executionMode: nextMode,
+          configRevision: nextRev,
+          maxRepairs: nextMaxRepairs,
+          preset: nextPreset,
+          grantSummary: nextGrant,
+        },
+      };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  setProjectGrant(projectId: string, grant: ProjectGrantSummary | null): void {
+    const current = this.getProjectExecutionConfig(projectId);
+    this.db
+      .prepare(
+        `INSERT INTO project_execution_configs (projectId, executionMode, configRevision, maxRepairs, presetJson, grantJson)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(projectId) DO UPDATE SET grantJson = excluded.grantJson`,
+      )
+      .run(
+        projectId,
+        current.executionMode,
+        current.configRevision,
+        current.maxRepairs,
+        current.preset ? JSON.stringify(current.preset) : null,
+        grant ? JSON.stringify(grant) : null,
+      );
+  }
+
+  lockTaskExecutionMode(
+    taskId: string,
+    executionMode: ExecutionMode,
+    projectConfigRevision: number,
+    workspaceIdentity: string,
+    runRequestId?: string,
+  ): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO task_execution_modes (taskId, executionMode, projectConfigRevision, workspaceIdentity, runRequestId)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(
+        taskId,
+        executionMode,
+        projectConfigRevision,
+        workspaceIdentity,
+        runRequestId ?? null,
+      );
+  }
+
+  getTaskExecutionMode(taskId: string): TaskExecutionModeRecord {
+    const row = this.db
+      .prepare(
+        'SELECT taskId, executionMode, projectConfigRevision, workspaceIdentity, runRequestId FROM task_execution_modes WHERE taskId = ?',
+      )
+      .get(taskId);
+    if (!row) {
+      return {
+        taskId,
+        executionMode: ExecutionMode.ISOLATED_REVIEW,
+        projectConfigRevision: 0,
+        workspaceIdentity: '',
+        runRequestId: null,
+      };
+    }
+    return taskExecutionRowSchema.parse(row);
+  }
+
+  findDirectRunRequest(
+    runRequestId: string,
+  ): { taskId: string; revision: number } | undefined {
+    const row = this.db
+      .prepare(
+        'SELECT taskId, revision FROM direct_run_requests WHERE runRequestId = ?',
+      )
+      .get(runRequestId) as { taskId: string; revision: number } | undefined;
+    return row;
+  }
+
+  recordDirectRunRequest(
+    runRequestId: string,
+    taskId: string,
+    revision: number,
+  ): void {
+    this.db
+      .prepare(
+        'INSERT OR IGNORE INTO direct_run_requests (runRequestId, taskId, revision) VALUES (?, ?, ?)',
+      )
+      .run(runRequestId, taskId, revision);
   }
 
   projects() {

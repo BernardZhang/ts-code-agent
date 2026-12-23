@@ -97,8 +97,58 @@ export enum HostErrorCode {
   CANDIDATE_CONTEXT_INVALID = 'candidateContextInvalid',
   CANDIDATE_PROPOSAL_MISSING = 'candidateProposalMissing',
   CANDIDATE_GENERATION_FAILED = 'candidateGenerationFailed',
+  EXECUTION_MODE_MISMATCH = 'executionModeMismatch',
+  CHECKPOINT_CONFLICT = 'checkpointConflict',
+  GRANT_EXPIRED = 'grantExpired',
+  VALIDATION_CHANNEL_UNAVAILABLE = 'validationChannelUnavailable',
+  RUN_REQUEST_ID_REQUIRED = 'runRequestIdRequired',
+  PENDING_OPERATION_EXISTS = 'pendingOperationExists',
   UNKNOWN = 'unknownHostError',
 }
+
+export enum ExecutionMode {
+  ISOLATED_REVIEW = 'isolated_review',
+  DIRECT = 'direct',
+}
+
+export enum ValidationChannel {
+  STATIC = 'static',
+  LOCAL_SANDBOX = 'local_sandbox',
+  DOCKER = 'docker',
+}
+
+export enum GrantScope {
+  ONCE = 'once',
+  PROJECT = 'project',
+}
+
+export enum DirectAction {
+  AUTHORIZE = 'authorize',
+  DECLINE = 'decline',
+  VERIFY = 'verify',
+  UNDO = 'undo',
+  RESUME = 'resume',
+}
+
+export enum DirectCheckpointStatus {
+  PENDING = 'pending',
+  APPLIED = 'applied',
+  CONFLICT = 'conflict',
+  UNDONE = 'undone',
+}
+
+export enum DirectValidationStatus {
+  IDLE = 'idle',
+  AWAITING_AUTHORIZATION = 'awaiting_authorization',
+  RUNNING = 'running',
+  PASSED = 'passed',
+  FAILED = 'failed',
+  ENVIRONMENT_ERROR = 'environment_error',
+  STALE = 'stale',
+}
+
+export const DIRECT_ARGV_BYTE_LIMIT = 2048;
+export const DIRECT_MAX_REPAIRS_LIMIT = 3;
 
 export enum DeliveryReadinessReason {
   READY = 'ready',
@@ -279,9 +329,133 @@ export const directoryChangeSchema = z.strictObject({
   kind: z.enum(ChangeKind),
 });
 
+const utf8ByteLength = (value: string): number =>
+  new TextEncoder().encode(value).byteLength;
+
+export const directArgvSchema = z
+  .array(z.string().min(1).max(1024))
+  .min(1)
+  .max(32)
+  .refine(
+    (argv) =>
+      argv.every((item) => !item.includes('\0')) &&
+      utf8ByteLength(JSON.stringify(argv)) <= DIRECT_ARGV_BYTE_LIMIT,
+    { message: 'Command argv exceeds size or safety limits.' },
+  );
+
+export const validationPresetSchema = z.strictObject({
+  channel: z.enum(ValidationChannel),
+  entryPath: z.string().min(1).max(1024).optional(),
+  argv: directArgvSchema.optional(),
+  image: z.string().min(1).max(512).optional(),
+  label: z.string().min(1).max(200).optional(),
+  policyId: z.string().min(1).max(128).optional(),
+});
+
+export type ValidationPreset = z.infer<typeof validationPresetSchema>;
+
+export const detectedValidationOptionSchema = z.strictObject({
+  channel: z.enum(ValidationChannel),
+  label: z.string().min(1).max(200),
+  reason: z.string().min(1).max(400),
+  entryPath: z.string().min(1).max(1024).optional(),
+  argv: directArgvSchema.optional(),
+  image: z.string().min(1).max(512).optional(),
+});
+
+export type DetectedValidationOption = z.infer<
+  typeof detectedValidationOptionSchema
+>;
+
+export const projectGrantSummarySchema = z.strictObject({
+  channel: z.enum(ValidationChannel),
+  argv: directArgvSchema,
+  policyId: z.string().min(1).max(128),
+  grantedAt: z.number().int().nonnegative(),
+});
+
+export type ProjectGrantSummary = z.infer<typeof projectGrantSummarySchema>;
+
+export const projectExecutionSettingsSchema = z.strictObject({
+  projectId: z.uuid(),
+  executionMode: z.enum(ExecutionMode),
+  configRevision: revisionSchema,
+  maxRepairs: z.number().int().min(0).max(DIRECT_MAX_REPAIRS_LIMIT),
+  preset: validationPresetSchema.nullable(),
+  detectedOptions: z.array(detectedValidationOptionSchema),
+  grantSummary: projectGrantSummarySchema.nullable(),
+  capabilities: z.strictObject({
+    staticAvailable: z.boolean(),
+    localSandboxAvailable: z.boolean(),
+    localSandboxReason: z.string().optional(),
+    dockerAvailable: z.boolean(),
+  }),
+});
+
+export type ProjectExecutionSettings = z.infer<
+  typeof projectExecutionSettingsSchema
+>;
+
+export const updateProjectExecutionInputSchema = z.strictObject({
+  expectedConfigRevision: revisionSchema,
+  executionMode: z.enum(ExecutionMode).optional(),
+  maxRepairs: z.number().int().min(0).max(DIRECT_MAX_REPAIRS_LIMIT).optional(),
+  preset: validationPresetSchema.nullable().optional(),
+  revokeGrant: z.boolean().optional(),
+});
+
+export type UpdateProjectExecutionInput = z.infer<
+  typeof updateProjectExecutionInputSchema
+>;
+
+export const directChallengeSchema = z.strictObject({
+  challengeId: idSchema,
+  channel: z.enum(ValidationChannel),
+  argv: directArgvSchema,
+  cwd: z.string().min(1),
+  scriptPreview: z.string().max(4096).optional(),
+  policyId: idSchema,
+});
+
+export type DirectChallenge = z.infer<typeof directChallengeSchema>;
+
+export const directRunDetailSchema = z.strictObject({
+  checkpointId: idSchema.nullable(),
+  checkpointStatus: z.enum(DirectCheckpointStatus).nullable(),
+  writtenPaths: z.array(z.string().min(1)),
+  conflictPath: z.string().nullable(),
+  validationChannel: z.enum(ValidationChannel).nullable(),
+  validationStatus: z.enum(DirectValidationStatus),
+  validationSummary: z.string(),
+  exitCode: z.number().int().nullable(),
+  elapsedMs: z.number().int().nonnegative().nullable(),
+  output: z.string().max(65536),
+  truncated: z.boolean(),
+  remainingRepairs: z.number().int().nonnegative(),
+  entryPath: z.string().nullable(),
+  canUndo: z.boolean(),
+  canResume: z.boolean(),
+  canVerify: z.boolean(),
+  pendingChallenge: directChallengeSchema.nullable(),
+});
+
+export type DirectRunDetail = z.infer<typeof directRunDetailSchema>;
+
+export const directTaskActionInputSchema = z.strictObject({
+  action: z.enum(DirectAction),
+  revision: revisionSchema,
+  requestId: idSchema,
+  scope: z.enum(GrantScope).optional(),
+  challengeId: idSchema.optional(),
+  checkpointId: idSchema.optional(),
+});
+
+export type DirectTaskActionInput = z.infer<typeof directTaskActionInputSchema>;
+
 export const taskDetailSchema = z.strictObject({
   taskId: idSchema,
   projectId: z.uuid().optional(),
+  executionMode: z.enum(ExecutionMode).optional(),
   parent: oidSchema,
   workspace: workspaceSchema,
   changes: z.array(directoryChangeSchema).optional(),
@@ -292,6 +466,7 @@ export const taskDetailSchema = z.strictObject({
   delivery: taskDeliverySchema.nullable(),
   currentPolicyId: z.string().nullable(),
   deliveryReadiness: deliveryReadinessSchema.optional(),
+  direct: directRunDetailSchema.nullable().optional(),
 });
 
 export type TaskDetail = z.infer<typeof taskDetailSchema>;
@@ -381,6 +556,7 @@ export interface UpdateProjectInput {
   workspace?: string;
   folder?: string;
   picked?: boolean;
+  expectedConfigRevision?: number;
 }
 
 export interface CreateTaskInput {
