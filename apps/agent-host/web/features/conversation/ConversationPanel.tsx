@@ -1,0 +1,205 @@
+import { useRef } from 'react';
+import { useStore } from 'zustand';
+import type { TaskDetail } from '../../../src/ui-contract.js';
+import type { HostClient, TaskCacheCoordinator } from '../../api/index.js';
+import {
+  Message,
+  MessageRole,
+  MessageScroller,
+  TraceBlock,
+} from '../../components/ai-elements/index.js';
+import { Badge } from '../../components/ui/index.js';
+import { MarkdownContent } from '../../markdown-content.js';
+import {
+  ScopeKind,
+  scopeKey,
+  selectScopeConversation,
+  type ConversationStore,
+  type ModelPreferenceStore,
+  type NavigationStore,
+} from '../../stores/index.js';
+import { useActiveRun, useCancelRun } from '../activity/index.js';
+import { ConversationMap } from './ConversationMap.js';
+import { PromptComposer } from './PromptComposer.js';
+import { useTaskCommands } from './use-task-commands.js';
+
+export interface ConversationPanelProps {
+  client: HostClient;
+  taskCache: TaskCacheCoordinator;
+  navigationStore: NavigationStore;
+  conversationStore: ConversationStore;
+  modelStore: ModelPreferenceStore;
+  taskDetail?: TaskDetail | null;
+  canStart: boolean;
+}
+
+export function ConversationPanel({
+  client,
+  taskCache,
+  navigationStore,
+  conversationStore,
+  modelStore,
+  taskDetail,
+  canStart,
+}: ConversationPanelProps) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const threadRef = useRef<HTMLDivElement | null>(null);
+
+  const location = useStore(navigationStore, (state) => state.location);
+  const scope = scopeKey(location);
+  const conv = useStore(conversationStore, (state) =>
+    selectScopeConversation(state, scope),
+  );
+  const editInput = useStore(conversationStore, (state) => state.editInput);
+
+  const activeRun = useActiveRun(conv.activeRequestId);
+  const cancelRun = useCancelRun();
+  const { submitPrompt } = useTaskCommands({
+    client,
+    taskCache,
+    navigationStore,
+    conversationStore,
+    modelStore,
+  });
+
+  const isRunning = conv.activeRequestId !== null;
+  const followKey = `${scope}:${conv.replies.length}:${taskDetail?.feedback.length ?? 0}:${activeRun?.reply?.length ?? 0}`;
+
+  return (
+    <section
+      aria-label="对话面板"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
+    >
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <MessageScroller followKey={followKey} viewportRef={scrollerRef}>
+          <div ref={threadRef} className="flex flex-col gap-3">
+            {location.kind === ScopeKind.TASK && taskDetail ? (
+              <>
+                {taskDetail.goal ? (
+                  <Message
+                    role={MessageRole.USER}
+                    header={
+                      <>
+                        <span>任务目标</span>
+                        {taskDetail.inputTokens ? (
+                          <Badge variant="outline">
+                            输入 Token：{taskDetail.inputTokens.join(' / ')}
+                          </Badge>
+                        ) : null}
+                      </>
+                    }
+                  >
+                    <p className="m-0 whitespace-pre-wrap">{taskDetail.goal}</p>
+                  </Message>
+                ) : null}
+                {taskDetail.feedback.map((item, idx) => (
+                  <Message
+                    key={`${item.candidateId}-${idx}`}
+                    role={MessageRole.USER}
+                    header={<span>返工反馈 #{idx + 1}</span>}
+                  >
+                    <p className="m-0 whitespace-pre-wrap">{item.text}</p>
+                  </Message>
+                ))}
+              </>
+            ) : null}
+
+            {conv.replies.map((turn, idx) => (
+              <div key={idx} className="flex flex-col gap-2">
+                <Message role={MessageRole.USER} header={<span>我的消息</span>}>
+                  <p className="m-0 whitespace-pre-wrap">{turn.prompt}</p>
+                </Message>
+                <Message
+                  role={MessageRole.ASSISTANT}
+                  header={<span>Code Agent</span>}
+                >
+                  <MarkdownContent
+                    text={turn.reply}
+                    className="markdown-content text-sm"
+                  />
+                </Message>
+              </div>
+            ))}
+
+            {conv.sending ? (
+              <Message role={MessageRole.USER} header={<span>发送中</span>}>
+                <p className="m-0 whitespace-pre-wrap">{conv.sending.text}</p>
+              </Message>
+            ) : null}
+
+            {isRunning ? (
+              <Message
+                role={MessageRole.ASSISTANT}
+                header={
+                  <>
+                    <span>Code Agent · 生成中</span>
+                    {activeRun ? (
+                      <Badge variant="default">{activeRun.label}</Badge>
+                    ) : null}
+                  </>
+                }
+              >
+                {activeRun?.reply ? (
+                  <MarkdownContent
+                    text={activeRun.reply}
+                    className="markdown-content text-sm"
+                  />
+                ) : (
+                  <TraceBlock title="运行活动" status="running" defaultOpen>
+                    {activeRun?.label || '正在等待模型响应...'}
+                  </TraceBlock>
+                )}
+              </Message>
+            ) : null}
+
+            {conv.error ? (
+              <div
+                role="alert"
+                className="rounded-lg border border-destructive/30 bg-destructive-surface px-3.5 py-2.5 text-xs text-destructive"
+              >
+                <strong>请求失败（{conv.error.code}）</strong>
+                {conv.error.detail ? `：${conv.error.detail}` : ''}
+                {conv.error.inputTokens ? (
+                  <div className="mt-1">
+                    输入 Token：{conv.error.inputTokens.join(' / ')}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </MessageScroller>
+
+        <ConversationMap
+          scrollerRef={scrollerRef}
+          threadRef={threadRef}
+          scope={scope}
+          visible
+        />
+      </div>
+
+      <div className="border-t border-border bg-surface p-3">
+        <PromptComposer
+          client={client}
+          modelStore={modelStore}
+          value={conv.input}
+          onChange={(text) => editInput(scope, text)}
+          onSubmit={() => void submitPrompt(location, taskDetail)}
+          onCancel={
+            activeRun?.id
+              ? () => {
+                  void cancelRun(activeRun.id);
+                }
+              : undefined
+          }
+          isRunning={isRunning}
+          canStart={canStart}
+          placeholder={
+            location.kind === ScopeKind.TASK
+              ? '输入返工意见或追问...'
+              : '描述你要完成的代码任务或问题...'
+          }
+        />
+      </div>
+    </section>
+  );
+}
