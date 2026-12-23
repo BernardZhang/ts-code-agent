@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { TaskDetail } from '../../../src/ui-contract.js';
 import type { HostClient, TaskCacheCoordinator } from '../../api/index.js';
@@ -8,7 +8,7 @@ import {
   MessageScroller,
   TraceBlock,
 } from '../../components/ai-elements/index.js';
-import { Badge } from '../../components/ui/index.js';
+import { Badge, Button } from '../../components/ui/index.js';
 import { MarkdownContent } from '../../markdown-content.js';
 import {
   ScopeKind,
@@ -31,6 +31,8 @@ export interface ConversationPanelProps {
   modelStore: ModelPreferenceStore;
   taskDetail?: TaskDetail | null;
   canStart: boolean;
+  onOpenExplorer?: (() => void) | undefined;
+  onOpenReview?: (() => void) | undefined;
 }
 
 export function ConversationPanel({
@@ -41,9 +43,14 @@ export function ConversationPanel({
   modelStore,
   taskDetail,
   canStart,
+  onOpenExplorer,
+  onOpenReview,
 }: ConversationPanelProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
+  const [cancellingRequestId, setCancellingRequestId] = useState<string | null>(
+    null,
+  );
 
   const location = useStore(navigationStore, (state) => state.location);
   const scope = scopeKey(location);
@@ -63,6 +70,42 @@ export function ConversationPanel({
   });
 
   const isRunning = conv.activeRequestId !== null;
+  const isCancelling =
+    isRunning && cancellingRequestId === conv.activeRequestId;
+
+  useEffect(() => {
+    if (!conv.activeRequestId) {
+      setCancellingRequestId(null);
+      return;
+    }
+    if (cancellingRequestId === conv.activeRequestId && activeRun?.id) {
+      void cancelRun(activeRun.id).catch(() => {});
+    }
+  }, [activeRun?.id, cancelRun, cancellingRequestId, conv.activeRequestId]);
+
+  const handleCancel = useCallback(async () => {
+    const requestId = conv.activeRequestId;
+    if (!requestId) {
+      return;
+    }
+    setCancellingRequestId(requestId);
+    if (activeRun?.id) {
+      await cancelRun(activeRun.id).catch(() => {});
+      return;
+    }
+    try {
+      const snapshot = await client.getActivity();
+      const matched = snapshot.active.find(
+        (run) => run.requestId === requestId,
+      );
+      if (matched) {
+        await cancelRun(matched.id).catch(() => {});
+      }
+    } catch {
+      // Keep cancellingRequestId armed so the effect cancels as soon as activeRun arrives.
+    }
+  }, [activeRun?.id, cancelRun, client, conv.activeRequestId]);
+
   const followKey = `${scope}:${conv.replies.length}:${taskDetail?.feedback.length ?? 0}:${activeRun?.reply?.length ?? 0}`;
 
   return (
@@ -72,41 +115,154 @@ export function ConversationPanel({
     >
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <MessageScroller followKey={followKey} viewportRef={scrollerRef}>
-          <div ref={threadRef} className="flex flex-col gap-3">
+          <div
+            ref={threadRef}
+            className="mx-auto flex w-full max-w-3xl flex-col gap-3"
+          >
             {location.kind === ScopeKind.TASK && taskDetail ? (
               <>
                 {taskDetail.goal ? (
-                  <Message
-                    role={MessageRole.USER}
-                    header={
-                      <>
-                        <span>任务目标</span>
-                        {taskDetail.inputTokens ? (
-                          <Badge variant="outline">
-                            输入 Token：{taskDetail.inputTokens.join(' / ')}
-                          </Badge>
+                  <div className="flex flex-col gap-2.5">
+                    <Message
+                      role={MessageRole.USER}
+                      header={<span>任务目标</span>}
+                    >
+                      <p className="m-0 whitespace-pre-wrap">
+                        {taskDetail.goal}
+                      </p>
+                    </Message>
+                    <Message
+                      role={MessageRole.ASSISTANT}
+                      header={
+                        <>
+                          <span>Code Agent</span>
+                          {taskDetail.inputTokens ? (
+                            <Badge variant="outline">
+                              输入 Token：{taskDetail.inputTokens.join(' / ')}
+                            </Badge>
+                          ) : null}
+                        </>
+                      }
+                    >
+                      <div className="flex flex-col gap-2">
+                        <p className="m-0">
+                          {taskDetail.feedback.length > 0
+                            ? '已生成初始候选。'
+                            : '已生成可审阅的代码变更。'}
+                        </p>
+                        {taskDetail.feedback.length === 0 ? (
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                            <Badge variant="secondary">
+                              候选 {taskDetail.snapshot.candidateId} · r
+                              {taskDetail.snapshot.revision}
+                            </Badge>
+                            <Badge variant="outline">
+                              审阅 {taskDetail.snapshot.reviewedItemIds.length}{' '}
+                              / {taskDetail.snapshot.reviewItemIds.length}
+                            </Badge>
+                            {taskDetail.changes &&
+                            taskDetail.changes.length > 0 ? (
+                              <span>
+                                变更文件：
+                                {taskDetail.changes
+                                  .map((change) => change.path)
+                                  .join('、')}
+                              </span>
+                            ) : null}
+                            {onOpenExplorer ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={onOpenExplorer}
+                              >
+                                查看文件变更
+                              </Button>
+                            ) : null}
+                            {onOpenReview ? (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={onOpenReview}
+                              >
+                                打开审阅
+                              </Button>
+                            ) : null}
+                          </div>
                         ) : null}
-                      </>
-                    }
-                  >
-                    <p className="m-0 whitespace-pre-wrap">{taskDetail.goal}</p>
-                  </Message>
+                      </div>
+                    </Message>
+                  </div>
                 ) : null}
-                {taskDetail.feedback.map((item, idx) => (
-                  <Message
-                    key={`${item.candidateId}-${idx}`}
-                    role={MessageRole.USER}
-                    header={<span>返工反馈 #{idx + 1}</span>}
-                  >
-                    <p className="m-0 whitespace-pre-wrap">{item.text}</p>
-                  </Message>
-                ))}
+                {taskDetail.feedback.map((item, idx) => {
+                  const isLatest = idx === taskDetail.feedback.length - 1;
+                  return (
+                    <div
+                      key={`${item.candidateId}-${idx}`}
+                      className="flex flex-col gap-2.5"
+                    >
+                      <Message
+                        role={MessageRole.USER}
+                        header={<span>返工反馈 #{idx + 1}</span>}
+                      >
+                        <p className="m-0 whitespace-pre-wrap">{item.text}</p>
+                      </Message>
+                      <Message
+                        role={MessageRole.ASSISTANT}
+                        header={
+                          <>
+                            <span>Code Agent</span>
+                            {item.inputTokens ? (
+                              <Badge variant="outline">
+                                输入 Token：{item.inputTokens.join(' / ')}
+                              </Badge>
+                            ) : null}
+                          </>
+                        }
+                      >
+                        <div className="flex flex-col gap-2">
+                          <p className="m-0">已根据这条要求生成修订候选。</p>
+                          {isLatest ? (
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                              <Badge variant="secondary">
+                                候选 {taskDetail.snapshot.candidateId} · r
+                                {taskDetail.snapshot.revision}
+                              </Badge>
+                              <Badge variant="outline">
+                                审阅{' '}
+                                {taskDetail.snapshot.reviewedItemIds.length} /{' '}
+                                {taskDetail.snapshot.reviewItemIds.length}
+                              </Badge>
+                              {onOpenExplorer ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={onOpenExplorer}
+                                >
+                                  查看文件变更
+                                </Button>
+                              ) : null}
+                              {onOpenReview ? (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={onOpenReview}
+                                >
+                                  打开审阅
+                                </Button>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      </Message>
+                    </div>
+                  );
+                })}
               </>
             ) : null}
 
             {conv.replies.map((turn, idx) => (
-              <div key={idx} className="flex flex-col gap-2">
-                <Message role={MessageRole.USER} header={<span>我的消息</span>}>
+              <div key={idx} className="flex flex-col gap-2.5">
+                <Message role={MessageRole.USER} header={<span>我</span>}>
                   <p className="m-0 whitespace-pre-wrap">{turn.prompt}</p>
                 </Message>
                 <Message
@@ -122,7 +278,10 @@ export function ConversationPanel({
             ))}
 
             {conv.sending ? (
-              <Message role={MessageRole.USER} header={<span>发送中</span>}>
+              <Message
+                role={MessageRole.USER}
+                header={<span>我 · 发送中</span>}
+              >
                 <p className="m-0 whitespace-pre-wrap">{conv.sending.text}</p>
               </Message>
             ) : null}
@@ -178,27 +337,30 @@ export function ConversationPanel({
       </div>
 
       <div className="border-t border-border bg-surface p-3">
-        <PromptComposer
-          client={client}
-          modelStore={modelStore}
-          value={conv.input}
-          onChange={(text) => editInput(scope, text)}
-          onSubmit={() => void submitPrompt(location, taskDetail)}
-          onCancel={
-            activeRun?.id
-              ? () => {
-                  void cancelRun(activeRun.id);
-                }
-              : undefined
-          }
-          isRunning={isRunning}
-          canStart={canStart}
-          placeholder={
-            location.kind === ScopeKind.TASK
-              ? '输入返工意见或追问...'
-              : '描述你要完成的代码任务或问题...'
-          }
-        />
+        <div className="mx-auto w-full max-w-3xl">
+          <PromptComposer
+            client={client}
+            modelStore={modelStore}
+            value={conv.input}
+            onChange={(text) => editInput(scope, text)}
+            onSubmit={() => void submitPrompt(location, taskDetail)}
+            onCancel={
+              isRunning
+                ? () => {
+                    void handleCancel();
+                  }
+                : undefined
+            }
+            isRunning={isRunning}
+            isCancelling={isCancelling}
+            canStart={canStart}
+            placeholder={
+              location.kind === ScopeKind.TASK
+                ? '输入返工意见或追问...'
+                : '描述你要完成的代码任务或问题...'
+            }
+          />
+        </div>
       </div>
     </section>
   );

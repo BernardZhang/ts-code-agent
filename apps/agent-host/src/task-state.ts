@@ -198,6 +198,42 @@ export class TaskStateStore {
     return readProject(record);
   }
 
+  updateProject(id: string, name: string, workspace?: ResolvedWorkspace) {
+    const existing = this.project(id);
+    if (!existing) {
+      return undefined;
+    }
+    const nextWorkspace = workspace ?? existing.workspace;
+    const record = projectSchema.parse({
+      id,
+      name,
+      ...nextWorkspace,
+    });
+    this.db
+      .prepare(
+        'UPDATE projects SET name = ?, path = ?, mode = ?, identity = ? WHERE id = ?',
+      )
+      .run(record.name, record.path, record.mode, record.identity, id);
+    return readProject(record);
+  }
+
+  deleteProject(id: string): boolean {
+    const existing = this.project(id);
+    if (!existing) {
+      return false;
+    }
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('DELETE FROM task_projects WHERE projectId = ?').run(id);
+      this.db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+      this.db.exec('COMMIT');
+      return true;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   projects() {
     return this.db
       .prepare(

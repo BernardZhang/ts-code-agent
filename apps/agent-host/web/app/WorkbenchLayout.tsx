@@ -1,41 +1,42 @@
 import type { ReactNode } from 'react';
-import { cn } from '../lib/utils.js';
-
-export enum SidebarDensity {
-  STANDARD = 'standard',
-  COMPACT = 'compact',
-}
 
 export interface WorkbenchLayoutProps {
   header: ReactNode;
-  sidebar: ReactNode;
-  main: ReactNode;
-  density?: SidebarDensity;
+  leftPane?: ReactNode;
+  centerPane: ReactNode;
+  explorerPane?: ReactNode;
+  reviewPane?: ReactNode;
 }
 
 export function WorkbenchLayout({
   header,
-  sidebar,
-  main,
-  density = SidebarDensity.STANDARD,
+  leftPane,
+  centerPane,
+  explorerPane,
+  reviewPane,
 }: WorkbenchLayoutProps) {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-4 py-2.5">
         {header}
       </header>
-      <div
-        className={cn(
-          'grid min-h-0 flex-1 overflow-hidden',
-          density === SidebarDensity.COMPACT
-            ? 'grid-cols-[14rem_minmax(0,1fr)]'
-            : 'grid-cols-[17.5rem_minmax(0,1fr)]',
-        )}
-      >
-        <div className="min-h-0 overflow-hidden">{sidebar}</div>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {leftPane ? (
+          <div className="w-68 shrink-0 overflow-hidden">{leftPane}</div>
+        ) : null}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {main}
+          {centerPane}
         </main>
+        {explorerPane ? (
+          <div className="flex min-h-0 w-[40%] min-w-80 max-w-2xl shrink-0 flex-col overflow-hidden border-l border-border">
+            {explorerPane}
+          </div>
+        ) : null}
+        {reviewPane ? (
+          <div className="flex min-h-0 w-88 shrink-0 flex-col overflow-hidden border-l border-border bg-surface">
+            {reviewPane}
+          </div>
+        ) : null}
       </div>
     </div>
   );

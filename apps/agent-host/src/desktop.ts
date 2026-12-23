@@ -196,6 +196,7 @@ async function launch() {
           (method === 'POST' &&
             ((path !== '/tasks' &&
               path !== '/projects' &&
+              !/^\/projects\/[0-9a-f-]{36}\/(?:update|delete)$/u.test(path) &&
               path !== '/activity/cancel' &&
               path !== '/workspace/preview' &&
               !taskWritePath.test(path)) ||

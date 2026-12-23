@@ -1,4 +1,4 @@
-export { App, WorkbenchPane } from './App.js';
+export { App } from './App.js';
 export {
   AppProviders,
   useWorkbench,
@@ -6,7 +6,6 @@ export {
   type WorkbenchContextValue,
 } from './AppProviders.js';
 export {
-  SidebarDensity,
   WorkbenchLayout,
   type WorkbenchLayoutProps,
 } from './WorkbenchLayout.js';

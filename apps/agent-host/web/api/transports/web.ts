@@ -49,12 +49,46 @@ export function createWebTransport(
     return cachedKey;
   }
 
+  function waitWithSignal(
+    promise: Promise<void>,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (!signal) {
+      return promise;
+    }
+    if (signal.aborted) {
+      return Promise.reject(
+        signal.reason ??
+          new DOMException('The operation was aborted.', 'AbortError'),
+      );
+    }
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        reject(
+          signal.reason ??
+            new DOMException('The operation was aborted.', 'AbortError'),
+        );
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      promise.then(
+        () => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        },
+        (error: unknown) => {
+          signal.removeEventListener('abort', onAbort);
+          reject(error);
+        },
+      );
+    });
+  }
+
   async function ensureSession(signal?: AbortSignal): Promise<void> {
     if (sessionReady) {
       return;
     }
     if (pendingSession) {
-      return pendingSession;
+      return waitWithSignal(pendingSession, signal);
     }
     const key = readBootstrapKey();
     if (!key) {
@@ -65,7 +99,6 @@ export function createWebTransport(
       const response = await fetchImpl(apiPrefix + '/session', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + key },
-        ...(signal ? { signal } : {}),
       });
       if (!response.ok) {
         const raw = await response.text();
@@ -75,13 +108,13 @@ export function createWebTransport(
       sessionReady = true;
     })();
     pendingSession = exchange;
-    try {
-      await exchange;
-    } finally {
+    const clearPending = () => {
       if (pendingSession === exchange) {
         pendingSession = undefined;
       }
-    }
+    };
+    exchange.then(clearPending, clearPending);
+    return waitWithSignal(exchange, signal);
   }
 
   return {

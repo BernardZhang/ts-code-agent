@@ -5,6 +5,7 @@ import {
   ChangeKind,
   WorkspaceEntryKind,
   type Workspace,
+  type WorkspaceEntry,
 } from '../../../src/workspace-contract.js';
 import { queryKeys, type HostClient } from '../../api/index.js';
 import {
@@ -43,6 +44,114 @@ const CHANGE_BADGE: Record<ChangeKind, string> = {
   [ChangeKind.DELETE]: 'D',
 };
 
+interface TreeNode {
+  path: string;
+  name: string;
+  kind: WorkspaceEntryKind;
+  children: TreeNode[];
+}
+
+function buildDirectoryTree(entries: readonly WorkspaceEntry[]): TreeNode[] {
+  const rootChildren: TreeNode[] = [];
+  const nodeByPath = new Map<string, TreeNode>();
+
+  function ensureDirectory(dirPath: string): TreeNode {
+    const existing = nodeByPath.get(dirPath);
+    if (existing) {
+      return existing;
+    }
+    const parts = dirPath.split('/');
+    const name = parts.at(-1) ?? dirPath;
+    const node: TreeNode = {
+      path: dirPath,
+      name,
+      kind: WorkspaceEntryKind.DIRECTORY,
+      children: [],
+    };
+    nodeByPath.set(dirPath, node);
+    if (parts.length === 1) {
+      rootChildren.push(node);
+    } else {
+      const parent = ensureDirectory(parts.slice(0, -1).join('/'));
+      parent.children.push(node);
+    }
+    return node;
+  }
+
+  for (const entry of entries) {
+    if (entry.kind === WorkspaceEntryKind.DIRECTORY) {
+      ensureDirectory(entry.path);
+      continue;
+    }
+    if (nodeByPath.has(entry.path)) {
+      continue;
+    }
+    const parts = entry.path.split('/');
+    const name = parts.at(-1) ?? entry.path;
+    const fileNode: TreeNode = {
+      path: entry.path,
+      name,
+      kind: WorkspaceEntryKind.FILE,
+      children: [],
+    };
+    nodeByPath.set(entry.path, fileNode);
+    if (parts.length === 1) {
+      rootChildren.push(fileNode);
+    } else {
+      const parent = ensureDirectory(parts.slice(0, -1).join('/'));
+      parent.children.push(fileNode);
+    }
+  }
+
+  function sortNodes(nodes: TreeNode[]): TreeNode[] {
+    nodes.sort((a, b) => {
+      if (a.kind !== b.kind) {
+        return a.kind === WorkspaceEntryKind.DIRECTORY ? -1 : 1;
+      }
+      return a.name.localeCompare(b.name);
+    });
+    for (const node of nodes) {
+      if (node.children.length > 0) {
+        sortNodes(node.children);
+      }
+    }
+    return nodes;
+  }
+
+  return sortNodes(rootChildren);
+}
+
+interface VisibleTreeRow {
+  node: TreeNode;
+  depth: number;
+  expanded: boolean;
+}
+
+function flattenVisibleTree(
+  nodes: readonly TreeNode[],
+  expandedDirs: ReadonlySet<string>,
+  forceExpandAll: boolean,
+  depth = 0,
+): VisibleTreeRow[] {
+  const rows: VisibleTreeRow[] = [];
+  for (const node of nodes) {
+    const isDir = node.kind === WorkspaceEntryKind.DIRECTORY;
+    const expanded = isDir && (forceExpandAll || expandedDirs.has(node.path));
+    rows.push({ node, depth, expanded });
+    if (expanded && node.children.length > 0) {
+      rows.push(
+        ...flattenVisibleTree(
+          node.children,
+          expandedDirs,
+          forceExpandAll,
+          depth + 1,
+        ),
+      );
+    }
+  }
+  return rows;
+}
+
 export interface ExplorerPanelProps {
   client: HostClient;
   workspace: Workspace | null;
@@ -75,6 +184,9 @@ export function ExplorerPanel({
   const [openTabs, setOpenTabs] = useState<string[]>(() =>
     selectedFile ? [selectedFile] : [],
   );
+  const [expandedDirs, setExpandedDirs] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   const workspacePath = workspace?.path ?? null;
   const workspaceFilesQuery = useWorkspaceFilesQuery(
@@ -87,12 +199,6 @@ export function ExplorerPanel({
     taskId,
     candidateId,
   );
-  const previewQuery = useFilePreviewQuery(
-    client,
-    workspacePath,
-    projectId,
-    selectedFile,
-  );
 
   const changeByPath = useMemo(() => {
     const map = new Map<string, { kind: ChangeKind; diffSlice: string }>();
@@ -100,34 +206,67 @@ export function ExplorerPanel({
     if (!data) {
       return map;
     }
+    const patchLines = data.patch.split('\n');
     for (const file of data.files) {
       map.set(file.path, {
         kind: file.kind,
-        diffSlice: data.patch.slice(file.start, file.end),
+        diffSlice: patchLines.slice(file.start, file.end).join('\n'),
       });
     }
     return map;
   }, [candidateFilesQuery.data]);
 
-  const displayedEntries = useMemo(() => {
-    const queryText = search.trim().toLowerCase();
-    const base =
+  const selectedChange = selectedFile
+    ? changeByPath.get(selectedFile)
+    : undefined;
+  const isUnappliedNewFile = selectedChange?.kind === ChangeKind.ADD;
+
+  const previewQuery = useFilePreviewQuery(
+    client,
+    workspacePath,
+    projectId,
+    selectedFile,
+    !isUnappliedNewFile,
+  );
+
+  const queryText = search.trim().toLowerCase();
+
+  const visibleRows = useMemo(() => {
+    const baseEntries: WorkspaceEntry[] =
       filterMode === ExplorerFilter.CHANGES
         ? (candidateFilesQuery.data?.files.map((file) => ({
             path: file.path,
             kind: WorkspaceEntryKind.FILE,
           })) ?? [])
         : (workspaceFilesQuery.data?.entries ?? []);
-    if (!queryText) {
-      return base;
-    }
-    return base.filter((entry) => entry.path.toLowerCase().includes(queryText));
+
+    const filteredEntries = queryText
+      ? baseEntries.filter((entry) =>
+          entry.path.toLowerCase().includes(queryText),
+        )
+      : baseEntries;
+
+    const tree = buildDirectoryTree(filteredEntries);
+    return flattenVisibleTree(tree, expandedDirs, Boolean(queryText));
   }, [
     candidateFilesQuery.data?.files,
+    expandedDirs,
     filterMode,
-    search,
+    queryText,
     workspaceFilesQuery.data?.entries,
   ]);
+
+  function toggleDir(dirPath: string) {
+    setExpandedDirs((prev) => {
+      const next = new Set(prev);
+      if (next.has(dirPath)) {
+        next.delete(dirPath);
+      } else {
+        next.add(dirPath);
+      }
+      return next;
+    });
+  }
 
   function openFile(path: string) {
     setOpenTabs((prev) => (prev.includes(path) ? prev : [...prev, path]));
@@ -182,15 +321,29 @@ export function ExplorerPanel({
 
   const activeTabInList =
     selectedFile !== null && openTabs.includes(selectedFile);
-  const selectedChange = selectedFile
-    ? changeByPath.get(selectedFile)
-    : undefined;
 
   const renderViewerBody = () => {
     if (!selectedFile) {
       return (
         <div className="p-4 text-xs text-muted-foreground">
           从左侧文件树选择一个文件以查看源码或候选变更。
+        </div>
+      );
+    }
+
+    if (isUnappliedNewFile && selectedChange) {
+      return (
+        <div className="flex flex-col gap-3 p-3">
+          <p
+            role="status"
+            className="m-0 rounded-md border border-border bg-surface-subtle px-3 py-2 text-xs text-muted-foreground"
+          >
+            该文件为候选新增文件，尚未写入工作区目录，以下展示候选差异内容。
+          </p>
+          <CodeBlock title={`候选新增 · ${selectedFile}`} language="diff">
+            {selectedChange.diffSlice || '(空差异)'}
+          </CodeBlock>
+          {reviewSlot}
         </div>
       );
     }
@@ -215,6 +368,22 @@ export function ExplorerPanel({
     }
 
     if (previewQuery.isError) {
+      if (selectedChange) {
+        return (
+          <div className="flex flex-col gap-3 p-3">
+            <p
+              role="status"
+              className="m-0 rounded-md border border-border bg-surface-subtle px-3 py-2 text-xs text-muted-foreground"
+            >
+              工作区中暂无该文件原文，已切换展示候选差异。
+            </p>
+            <CodeBlock title={`候选差异 · ${selectedFile}`} language="diff">
+              {selectedChange.diffSlice || '(空差异)'}
+            </CodeBlock>
+            {reviewSlot}
+          </div>
+        );
+      }
       return (
         <div role="alert" className="p-4 text-xs text-destructive">
           无法读取该文件预览，请确认文件位于受授权工作区内。
@@ -242,7 +411,7 @@ export function ExplorerPanel({
   return (
     <section
       aria-label="文件浏览与差异"
-      className="grid min-h-0 flex-1 grid-cols-[minmax(12rem,16rem)_minmax(0,1fr)] overflow-hidden bg-surface"
+      className="grid h-full min-h-0 flex-1 grid-cols-[minmax(11rem,14rem)_minmax(0,1fr)] overflow-hidden bg-surface"
     >
       <div className="flex min-h-0 flex-col gap-2 border-r border-border bg-surface-subtle p-2.5">
         <div className="flex items-center justify-between gap-1">
@@ -290,21 +459,22 @@ export function ExplorerPanel({
             </p>
           ) : (
             <FileTree aria-label="工作区文件树">
-              {displayedEntries.map((entry) => {
-                const change = changeByPath.get(entry.path);
-                const depth = entry.path.split('/').length - 1;
-                const name = entry.path.split('/').at(-1) ?? entry.path;
+              {visibleRows.map(({ node, depth, expanded }) => {
+                const isDir = node.kind === WorkspaceEntryKind.DIRECTORY;
+                const change = changeByPath.get(node.path);
                 return (
                   <FileTreeItem
-                    key={entry.path}
-                    name={name}
+                    key={node.path}
+                    name={node.name}
                     depth={depth}
-                    isDirectory={entry.kind === WorkspaceEntryKind.DIRECTORY}
-                    selected={selectedFile === entry.path}
+                    isDirectory={isDir}
+                    expanded={expanded}
+                    selected={selectedFile === node.path}
                     {...(change ? { badge: CHANGE_BADGE[change.kind] } : {})}
+                    {...(isDir ? { onToggle: () => toggleDir(node.path) } : {})}
                     onSelect={() => {
-                      if (entry.kind === WorkspaceEntryKind.FILE) {
-                        openFile(entry.path);
+                      if (!isDir) {
+                        openFile(node.path);
                       }
                     }}
                   />
@@ -316,7 +486,7 @@ export function ExplorerPanel({
       </div>
 
       <div className="flex min-h-0 flex-col overflow-hidden">
-        {selectedFile && selectedChange ? (
+        {selectedFile && selectedChange && !isUnappliedNewFile ? (
           <div className="flex items-center justify-end gap-1 border-b border-border bg-surface-subtle px-3 py-1">
             <Button
               size="sm"

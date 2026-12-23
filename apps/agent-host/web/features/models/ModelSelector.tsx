@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useStore } from 'zustand';
 import type { HostClient } from '../../api/index.js';
-import { Select } from '../../components/ui/index.js';
+import { Button, Select } from '../../components/ui/index.js';
 import type { ModelPreferenceStore } from '../../stores/index.js';
 import { useModelsQuery } from './queries.js';
 
@@ -32,8 +32,19 @@ export function ModelSelector({
 
   if (modelsQuery.isError) {
     return (
-      <span role="status" className="text-xs text-destructive">
-        模型列表加载失败
+      <span
+        role="status"
+        className="inline-flex items-center gap-1.5 text-xs text-destructive"
+      >
+        <span>模型列表加载失败</span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void modelsQuery.refetch()}
+          className="h-6 px-2 text-[11px]"
+        >
+          重试
+        </Button>
       </span>
     );
   }

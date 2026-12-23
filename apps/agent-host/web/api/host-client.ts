@@ -30,6 +30,7 @@ import {
   type ProjectSummary,
   type ReviseTaskInput,
   type TaskDetail,
+  type UpdateProjectInput,
   type WorkspaceFiles,
 } from '../../src/ui-contract.js';
 import { HostRequestError, parseHostError } from './host-error.js';
@@ -39,6 +40,11 @@ export interface HostClient {
   getOverview(signal?: AbortSignal): Promise<HostOverview>;
   listProjects(signal?: AbortSignal): Promise<ProjectSummary[]>;
   createProject(input: CreateProjectInput): Promise<ProjectSummary>;
+  updateProject(
+    projectId: string,
+    input: UpdateProjectInput,
+  ): Promise<ProjectSummary>;
+  deleteProject(projectId: string): Promise<void>;
   selectWorkspace(): Promise<string | null>;
   selectProjectFolder(): Promise<string | null>;
   getTask(taskId: string, signal?: AbortSignal): Promise<TaskDetail>;
@@ -196,6 +202,15 @@ export function createHostClient(transport: HostTransport): HostClient {
         method: 'POST',
         payload: input,
       });
+    },
+    updateProject(projectId, input) {
+      return sendJson(`/projects/${projectId}/update`, projectSummarySchema, {
+        method: 'POST',
+        payload: input,
+      });
+    },
+    async deleteProject(projectId) {
+      await sendOk(`/projects/${projectId}/delete`, {});
     },
     async selectWorkspace() {
       if (!transport.selectWorkspace) {

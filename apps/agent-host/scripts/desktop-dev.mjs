@@ -25,7 +25,21 @@ try {
     throw new Error('Vite did not provide a local development URL.');
   }
 
-  child = spawn(electron, ['--enable-source-maps', 'dist/desktop.js'], {
+  const electronArgs = ['--enable-source-maps'];
+  const inspectSetting = process.env.AGENT_UI_INSPECT?.trim();
+  if (inspectSetting) {
+    const port =
+      inspectSetting === '1' || inspectSetting === 'true'
+        ? '9229'
+        : inspectSetting;
+    electronArgs.push(`--inspect=${port}`);
+    process.stdout.write(
+      `Electron main process inspector enabled on 127.0.0.1:${port} (open chrome://inspect)\n`,
+    );
+  }
+  electronArgs.push('dist/desktop.js');
+
+  child = spawn(electron, electronArgs, {
     cwd: appDirectory,
     env: { ...process.env, AGENT_UI_DEV_SERVER_URL: devServerUrl },
     stdio: 'inherit',

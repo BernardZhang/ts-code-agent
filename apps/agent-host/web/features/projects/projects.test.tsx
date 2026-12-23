@@ -89,6 +89,17 @@ describe('P6 Projects and Tasks navigation', () => {
     expect(conversationStore.getState().byScope[scopeKey(locB)]?.input).toBe(
       'Beta prompt',
     );
+
+    await user.click(screen.getByRole('button', { name: '折叠 Alpha 对话' }));
+    expect(screen.queryByText('Alpha prompt')).toBeNull();
+    await user.click(screen.getByRole('button', { name: '展开 Alpha 对话' }));
+    expect(screen.getByText('Alpha prompt')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: '删除项目 Beta' }));
+    await user.click(screen.getByRole('button', { name: '确认删除' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Beta')).toBeNull();
+    });
   });
 
   it('Desktop ProjectDialog cancel folder selection does not create a project, and failure preserves input', async () => {

@@ -13,6 +13,7 @@ export interface PromptComposerProps {
   onSubmit: () => void;
   onCancel?: (() => void) | undefined;
   isRunning: boolean;
+  isCancelling?: boolean | undefined;
   canStart: boolean;
   placeholder: string;
 }
@@ -25,6 +26,7 @@ export function PromptComposer({
   onSubmit,
   onCancel,
   isRunning,
+  isCancelling = false,
   canStart,
   placeholder,
 }: PromptComposerProps) {
@@ -50,9 +52,14 @@ export function PromptComposer({
           </div>
           <div className="flex items-center gap-2">
             {isRunning && onCancel ? (
-              <Button size="sm" variant="destructive" onClick={onCancel}>
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={isCancelling}
+                onClick={onCancel}
+              >
                 <Square aria-hidden="true" className="h-3.5 w-3.5" />
-                停止
+                {isCancelling ? '停止中...' : '停止'}
               </Button>
             ) : null}
             <Button

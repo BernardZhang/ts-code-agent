@@ -131,9 +131,16 @@ describe('P10 Workbench App integration', () => {
     ).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('button', { name: '文件与差异' }));
+    expect(screen.getByLabelText('任务输入')).toBeTruthy();
+    await user.click(await screen.findByRole('treeitem', { name: /src/ }));
     expect(
       await screen.findByRole('treeitem', { name: /app\.ts/ }),
     ).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: '项目栏' }));
+    expect(screen.queryByLabelText('项目与任务导航')).toBeNull();
+    await user.click(screen.getByRole('button', { name: '项目栏' }));
+    expect(screen.getByLabelText('项目与任务导航')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: '审阅与交付' }));
     await user.click(await screen.findByRole('button', { name: '批准并写入' }));

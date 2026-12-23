@@ -1,7 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { FolderOpen, PanelLeft } from 'lucide-react';
+import {
+  ClipboardCheck,
+  FolderOpen,
+  FolderTree,
+  PanelLeft,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useStore } from 'zustand';
+import type { ProjectSummary } from '../../src/workspace-contract.js';
 import { queryKeys } from '../api/index.js';
 import { Badge, Button } from '../components/ui/index.js';
 import {
@@ -20,15 +26,9 @@ import {
   useOverviewQuery,
   useTaskDetailQuery,
 } from '../features/tasks/index.js';
-import { ScopeKind } from '../stores/index.js';
+import { ScopeKind, scopeKey } from '../stores/index.js';
 import { useWorkbench } from './AppProviders.js';
-import { SidebarDensity, WorkbenchLayout } from './WorkbenchLayout.js';
-
-export enum WorkbenchPane {
-  CONVERSATION = 'conversation',
-  EXPLORER = 'explorer',
-  REVIEW = 'review',
-}
+import { WorkbenchLayout } from './WorkbenchLayout.js';
 
 const CONNECTION_BADGE: Record<
   ConnectionStatus,
@@ -54,11 +54,13 @@ export function App() {
   const openDraft = useStore(navigationStore, (state) => state.openDraft);
   const { connectionStatus, restarted } = useActivityStatus();
 
-  const [pane, setPane] = useState<WorkbenchPane>(WorkbenchPane.CONVERSATION);
+  const [showSidebar, setShowSidebar] = useState(true);
+  const [showExplorer, setShowExplorer] = useState(false);
+  const [showReview, setShowReview] = useState(false);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [projectDialogOpen, setProjectDialogOpen] = useState(false);
-  const [density, setDensity] = useState<SidebarDensity>(
-    SidebarDensity.STANDARD,
+  const [editingProject, setEditingProject] = useState<ProjectSummary | null>(
+    null,
   );
 
   const overviewQuery = useOverviewQuery(client);
@@ -77,6 +79,7 @@ export function App() {
     activeProject?.workspace ??
     overview?.workspace ??
     null;
+  const canStart = Boolean(overview?.canStart || activeProject);
 
   const conn = CONNECTION_BADGE[connectionStatus];
 
@@ -93,24 +96,9 @@ export function App() {
   return (
     <>
       <WorkbenchLayout
-        density={density}
         header={
           <>
             <div className="flex min-w-0 items-center gap-2.5">
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="切换侧栏宽度"
-                onClick={() =>
-                  setDensity((prev) =>
-                    prev === SidebarDensity.STANDARD
-                      ? SidebarDensity.COMPACT
-                      : SidebarDensity.STANDARD,
-                  )
-                }
-              >
-                <PanelLeft aria-hidden="true" className="h-4 w-4" />
-              </Button>
               <span className="rounded bg-primary px-2 py-0.5 font-mono text-xs font-semibold text-primary-foreground">
                 ts-code-agent
               </span>
@@ -132,33 +120,35 @@ export function App() {
             <div className="flex items-center gap-2">
               <div
                 role="group"
-                aria-label="主视图切换"
+                aria-label="面板展示切换"
                 className="flex items-center gap-1"
               >
                 <Button
                   size="sm"
-                  variant={
-                    pane === WorkbenchPane.CONVERSATION ? 'default' : 'ghost'
-                  }
-                  onClick={() => setPane(WorkbenchPane.CONVERSATION)}
+                  variant={showSidebar ? 'secondary' : 'ghost'}
+                  aria-pressed={showSidebar}
+                  onClick={() => setShowSidebar((prev) => !prev)}
                 >
-                  对话
+                  <PanelLeft aria-hidden="true" className="h-3.5 w-3.5" />
+                  项目栏
                 </Button>
                 <Button
                   size="sm"
-                  variant={
-                    pane === WorkbenchPane.EXPLORER ? 'default' : 'ghost'
-                  }
-                  onClick={() => setPane(WorkbenchPane.EXPLORER)}
+                  variant={showExplorer ? 'secondary' : 'ghost'}
+                  aria-pressed={showExplorer}
+                  onClick={() => setShowExplorer((prev) => !prev)}
                 >
+                  <FolderTree aria-hidden="true" className="h-3.5 w-3.5" />
                   文件与差异
                 </Button>
                 <Button
                   size="sm"
-                  variant={pane === WorkbenchPane.REVIEW ? 'default' : 'ghost'}
+                  variant={showReview ? 'secondary' : 'ghost'}
+                  aria-pressed={showReview}
                   disabled={!taskDetailQuery.data}
-                  onClick={() => setPane(WorkbenchPane.REVIEW)}
+                  onClick={() => setShowReview((prev) => !prev)}
                 >
+                  <ClipboardCheck aria-hidden="true" className="h-3.5 w-3.5" />
                   审阅与交付
                 </Button>
               </div>
@@ -167,74 +157,108 @@ export function App() {
             </div>
           </>
         }
-        sidebar={
-          <ProjectSidebar
-            client={client}
-            navigationStore={navigationStore}
-            conversationStore={conversationStore}
-            onRequestCreateProject={() => setProjectDialogOpen(true)}
-          />
+        leftPane={
+          showSidebar ? (
+            <ProjectSidebar
+              client={client}
+              navigationStore={navigationStore}
+              conversationStore={conversationStore}
+              onRequestCreateProject={() => {
+                setEditingProject(null);
+                setProjectDialogOpen(true);
+              }}
+              onRequestEditProject={(project) => {
+                setEditingProject(project);
+                setProjectDialogOpen(true);
+              }}
+            />
+          ) : null
         }
-        main={
-          <>
-            {pane === WorkbenchPane.CONVERSATION ? (
-              <ConversationPanel
-                client={client}
-                taskCache={taskCache}
-                navigationStore={navigationStore}
-                conversationStore={conversationStore}
-                modelStore={modelStore}
-                taskDetail={taskDetailQuery.data ?? null}
-                canStart={overview?.canStart ?? false}
-              />
+        centerPane={
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {overviewQuery.isError ? (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-2 border-b border-destructive/30 bg-destructive-surface px-4 py-2 text-xs text-destructive"
+              >
+                <span>
+                  无法连接 Host 或会话鉴权已失效，请重新打开登录链接或重试。
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void overviewQuery.refetch()}
+                >
+                  重试连接
+                </Button>
+              </div>
+            ) : !canStart && !overviewQuery.isLoading ? (
+              <div
+                role="status"
+                className="flex items-center justify-between gap-2 border-b border-warning/30 bg-warning-surface px-4 py-2 text-xs text-warning"
+              >
+                <span>
+                  当前未配置可执行工作目录，请先在顶部切换目录或新建/选择一个项目。
+                </span>
+              </div>
             ) : null}
-
-            {pane === WorkbenchPane.EXPLORER ? (
-              <ExplorerPanel
-                client={client}
-                workspace={activeWorkspace}
-                projectId={location.projectId}
-                taskId={activeTaskId}
-                candidateId={taskDetailQuery.data?.snapshot.candidateId ?? null}
-                selectedFile={selectedFile}
-                onSelectFile={setSelectedFile}
-                reviewSlot={
-                  taskDetailQuery.data ? (
-                    <ReviewPanel
-                      client={client}
-                      taskCache={taskCache}
-                      detail={taskDetailQuery.data}
-                      canVerify={overview?.canVerify ?? false}
-                      selectedFile={selectedFile}
-                      onLocateReviewItem={(path) => setSelectedFile(path)}
-                    />
-                  ) : null
-                }
-              />
-            ) : null}
-
-            {pane === WorkbenchPane.REVIEW && taskDetailQuery.data ? (
-              <ReviewPanel
-                client={client}
-                taskCache={taskCache}
-                detail={taskDetailQuery.data}
-                canVerify={overview?.canVerify ?? false}
-                onLocateReviewItem={(path) => {
-                  setSelectedFile(path);
-                  setPane(WorkbenchPane.EXPLORER);
-                }}
-              />
-            ) : null}
-          </>
+            <ConversationPanel
+              client={client}
+              taskCache={taskCache}
+              navigationStore={navigationStore}
+              conversationStore={conversationStore}
+              modelStore={modelStore}
+              taskDetail={taskDetailQuery.data ?? null}
+              canStart={canStart}
+              onOpenExplorer={() => setShowExplorer(true)}
+              onOpenReview={() => setShowReview(true)}
+            />
+          </div>
+        }
+        explorerPane={
+          showExplorer ? (
+            <ExplorerPanel
+              client={client}
+              workspace={activeWorkspace}
+              projectId={location.projectId}
+              taskId={activeTaskId}
+              candidateId={taskDetailQuery.data?.snapshot.candidateId ?? null}
+              selectedFile={selectedFile}
+              onSelectFile={setSelectedFile}
+            />
+          ) : null
+        }
+        reviewPane={
+          showReview && taskDetailQuery.data ? (
+            <ReviewPanel
+              client={client}
+              taskCache={taskCache}
+              detail={taskDetailQuery.data}
+              canVerify={overview?.canVerify ?? false}
+              onLocateReviewItem={(path) => {
+                setSelectedFile(path);
+                setShowExplorer(true);
+              }}
+              onUseFailureForRevision={(text) => {
+                conversationStore.getState().editInput(scopeKey(location), text);
+              }}
+            />
+          ) : null
         }
       />
 
       <ProjectDialog
         open={projectDialogOpen}
-        onOpenChange={setProjectDialogOpen}
+        onOpenChange={(open) => {
+          setProjectDialogOpen(open);
+          if (!open) {
+            setEditingProject(null);
+          }
+        }}
         client={client}
         isDesktop={isDesktop}
         workspace={overview?.workspace ?? null}
+        editingProject={editingProject}
         onCreated={(project) => {
           openDraft(project.id);
         }}

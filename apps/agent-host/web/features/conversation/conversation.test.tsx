@@ -286,4 +286,131 @@ describe('P7 Conversation and Models features', () => {
       await screen.findByRole('button', { name: /追加的流式内容/ }),
     ).toBeTruthy();
   });
+
+  it('shows Stop button immediately after sending even before activity snapshot arrives', async () => {
+    const user = userEvent.setup();
+    const queryClient = createWorkbenchQueryClient();
+    const taskCache = new TaskCacheCoordinator();
+    const navigationStore = createNavigationStore('draft-stop');
+    const conversationStore = createConversationStore();
+    const modelStore = createModelPreferenceStore('qwen3:8b');
+    const transport = createFakeActivityTransport();
+    const fake = createFakeHostClient({
+      models: { models: ['qwen3:8b'], defaultModel: 'qwen3:8b' },
+    });
+
+    const pending = createDeferred<{
+      kind: CandidateCommandKind.REPLY;
+      reply: string;
+    }>();
+    let capturedRequestId = '';
+    fake.override('createTask', async (input) => {
+      capturedRequestId = input.runRequestId ?? '';
+      return pending.promise;
+    });
+    fake.override('getActivity', async () => ({
+      hostId: '00000000-0000-4000-8000-000000000001',
+      seq: 1,
+      active: [
+        {
+          id: '00000000-0000-4000-8000-000000000088',
+          label: '生成中',
+          status: ActivityStatus.RUNNING,
+          startedAt: 1,
+          requestId: capturedRequestId,
+        },
+      ],
+      events: [],
+    }));
+    const cancelSpy = vi.fn().mockResolvedValue(undefined);
+    fake.override('cancelRun', cancelSpy);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ActivityProvider
+          transport={transport.transport}
+          client={fake.client}
+          queryClient={queryClient}
+          taskCache={taskCache}
+        >
+          <ConversationPanel
+            client={fake.client}
+            taskCache={taskCache}
+            navigationStore={navigationStore}
+            conversationStore={conversationStore}
+            modelStore={modelStore}
+            canStart
+          />
+        </ActivityProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.type(screen.getByLabelText('任务输入'), '长耗时任务');
+    await user.click(screen.getByRole('button', { name: '发送' }));
+
+    const stopBtn = await screen.findByRole('button', { name: '停止' });
+    await user.click(stopBtn);
+
+    await waitFor(() => {
+      expect(cancelSpy).toHaveBeenCalledWith(
+        '00000000-0000-4000-8000-000000000088',
+      );
+    });
+  });
+
+  it('renders assistant candidate summary messages for task goal and revision feedback', () => {
+    const queryClient = createWorkbenchQueryClient();
+    const taskCache = new TaskCacheCoordinator();
+    const navigationStore = createNavigationStore('draft-x');
+    navigationStore.getState().openTask('task-cand-1', null);
+    const conversationStore = createConversationStore();
+    const modelStore = createModelPreferenceStore('qwen3:8b');
+    const transport = createFakeActivityTransport();
+    const fake = createFakeHostClient();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ActivityProvider
+          transport={transport.transport}
+          client={fake.client}
+          queryClient={queryClient}
+          taskCache={taskCache}
+        >
+          <ConversationPanel
+            client={fake.client}
+            taskCache={taskCache}
+            navigationStore={navigationStore}
+            conversationStore={conversationStore}
+            modelStore={modelStore}
+            canStart
+            taskDetail={{
+              taskId: 'task-cand-1',
+              goal: '开发坦克大战',
+              parent: '0000000000000000000000000000000000000000',
+              workspace: { mode: WorkspaceMode.DIRECTORY, path: '/demos' },
+              feedback: [{ candidateId: 'cand-2', text: '加上计分板' }],
+              snapshot: {
+                taskId: 'task-cand-1',
+                candidateId: 'cand-2',
+                revision: 2,
+                tree: '1111111111111111111111111111111111111111',
+                reviewItemIds: ['index.html'],
+                reviewedItemIds: [],
+                policyId: 'p1',
+                requiredCheckIds: [],
+                verification: null,
+                unresolvedConflict: false,
+              } as never,
+              delivery: null,
+              currentPolicyId: null,
+            }}
+          />
+        </ActivityProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText('已生成初始候选。')).toBeTruthy();
+    expect(screen.getByText('已根据这条要求生成修订候选。')).toBeTruthy();
+    expect(screen.getAllByText(/审阅 0 \/ 1/).length).toBeGreaterThan(0);
+  });
 });

@@ -376,6 +376,13 @@ export interface CreateProjectInput {
   picked?: boolean;
 }
 
+export interface UpdateProjectInput {
+  name: string;
+  workspace?: string;
+  folder?: string;
+  picked?: boolean;
+}
+
 export interface CreateTaskInput {
   goal: string;
   projectId?: string;

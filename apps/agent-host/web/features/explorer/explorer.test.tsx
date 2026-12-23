@@ -42,7 +42,7 @@ describe('P8 Explorer and Diff panel', () => {
         candidateId: 'cand-1',
         patch: 'diff --git a/index.ts b/index.ts\n+export const v = 1;\n',
         files: [
-          { path: 'index.ts', kind: ChangeKind.MODIFY, start: 0, end: 50 },
+          { path: 'index.ts', kind: ChangeKind.MODIFY, start: 0, end: 2 },
         ],
       };
     });
@@ -162,5 +162,98 @@ describe('P8 Explorer and Diff panel', () => {
     expect(screen.queryByRole('tab', { name: 'bin.dat' })).toBeNull();
     const dangling = container.querySelector('[aria-labelledby*="-1"]');
     expect(dangling).toBeNull();
+  });
+
+  it('collapses directories by default and toggles expand/collapse on click', async () => {
+    const user = userEvent.setup();
+    const queryClient = createWorkbenchQueryClient();
+    const fake = createFakeHostClient();
+
+    fake.override('getWorkspaceFiles', async () => ({
+      root: '/work/a',
+      partial: false,
+      entries: [
+        { path: 'src', kind: WorkspaceEntryKind.DIRECTORY },
+        { path: 'src/nested.ts', kind: WorkspaceEntryKind.FILE },
+      ],
+    }));
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ExplorerPanel
+          client={fake.client}
+          workspace={{ mode: WorkspaceMode.DIRECTORY, path: '/work/a' }}
+          selectedFile={null}
+          onSelectFile={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+
+    const srcDir = await screen.findByRole('treeitem', { name: /src/ });
+    expect(srcDir.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('treeitem', { name: /nested\.ts/ })).toBeNull();
+
+    await user.click(srcDir);
+    expect(srcDir.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      await screen.findByRole('treeitem', { name: /nested\.ts/ }),
+    ).toBeTruthy();
+
+    await user.click(srcDir);
+    expect(srcDir.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('treeitem', { name: /nested\.ts/ })).toBeNull();
+  });
+
+  it('renders candidate diff for newly added HTML files without calling getPreview', async () => {
+    const user = userEvent.setup();
+    const queryClient = createWorkbenchQueryClient();
+    const fake = createFakeHostClient();
+    const previewSpy = vi.fn();
+
+    fake.override('getWorkspaceFiles', async () => ({
+      root: '/work/demos',
+      partial: false,
+      entries: [],
+    }));
+    fake.override('getCandidateFiles', async () => ({
+      candidateId: 'cand-html',
+      patch: [
+        'diff --git a/index.html b/index.html',
+        'new file mode 100644',
+        '+<!doctype html><html><body>Tank Battle</body></html>',
+      ].join('\n'),
+      files: [{ path: 'index.html', kind: ChangeKind.ADD, start: 0, end: 3 }],
+    }));
+    fake.override('getPreview', previewSpy);
+
+    function Harness() {
+      const [selected, setSelected] = useState<string | null>(null);
+      return (
+        <ExplorerPanel
+          client={fake.client}
+          workspace={{ mode: WorkspaceMode.DIRECTORY, path: '/work/demos' }}
+          taskId="task-html"
+          candidateId="cand-html"
+          selectedFile={selected}
+          onSelectFile={setSelected}
+        />
+      );
+    }
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByRole('button', { name: /变更 \(1\)/ }));
+    await user.click(
+      await screen.findByRole('treeitem', { name: /index\.html/ }),
+    );
+
+    expect(await screen.findByText(/该文件为候选新增文件/)).toBeTruthy();
+    expect(screen.getByText(/Tank Battle/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(previewSpy).not.toHaveBeenCalled();
   });
 });

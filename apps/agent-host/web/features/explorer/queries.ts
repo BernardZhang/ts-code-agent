@@ -42,6 +42,7 @@ export function useFilePreviewQuery(
   workspacePath: string | null | undefined,
   projectId: string | null | undefined,
   filePath: string | null | undefined,
+  enabled = true,
 ) {
   const normalizedProjectId = projectId ?? undefined;
   return useQuery({
@@ -49,7 +50,7 @@ export function useFilePreviewQuery(
       workspacePath && filePath
         ? queryKeys.preview(workspacePath, normalizedProjectId, filePath)
         : (['preview', null, null, null] as const),
-    enabled: Boolean(workspacePath && filePath),
+    enabled: enabled && Boolean(workspacePath && filePath),
     queryFn: ({ signal }) => {
       if (!workspacePath || !filePath) {
         throw new Error('workspacePath and filePath are required');

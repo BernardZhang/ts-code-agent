@@ -17,6 +17,7 @@ import {
   type ProjectSummary,
   type ReviseTaskInput,
   type TaskDetail,
+  type UpdateProjectInput,
   type WorkspaceFiles,
 } from '../../src/ui-contract.js';
 import type { HostClient } from './host-client.js';
@@ -112,6 +113,35 @@ export function createFakeHostClient(
       projects = [...projects, created];
       return created;
     },
+    async updateProject(
+      projectId: string,
+      input: UpdateProjectInput,
+    ): Promise<ProjectSummary> {
+      const target = projects.find((item) => item.id === projectId);
+      if (!target) {
+        throw new Error(`Fake project not found: ${projectId}`);
+      }
+      const updated: ProjectSummary = {
+        ...target,
+        name: input.name,
+        workspace:
+          input.workspace !== undefined
+            ? {
+                path: input.folder
+                  ? `${input.workspace}/${input.folder}`
+                  : input.workspace,
+                mode: target.workspace.mode,
+              }
+            : target.workspace,
+      };
+      projects = projects.map((item) =>
+        item.id === projectId ? updated : item,
+      );
+      return updated;
+    },
+    async deleteProject(projectId: string): Promise<void> {
+      projects = projects.filter((item) => item.id !== projectId);
+    },
     async selectWorkspace() {
       return null;
     },
@@ -202,6 +232,17 @@ export function createFakeHostClient(
     createProject(input) {
       record('createProject', [input]);
       return (overrides.createProject ?? defaults.createProject)(input);
+    },
+    updateProject(projectId, input) {
+      record('updateProject', [projectId, input]);
+      return (overrides.updateProject ?? defaults.updateProject)(
+        projectId,
+        input,
+      );
+    },
+    deleteProject(projectId) {
+      record('deleteProject', [projectId]);
+      return (overrides.deleteProject ?? defaults.deleteProject)(projectId);
     },
     selectWorkspace() {
       record('selectWorkspace', []);

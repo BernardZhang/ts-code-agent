@@ -1,5 +1,12 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useContext,
+  useMemo,
+  type ReactNode,
+} from 'react';
 import {
   createDesktopActivityTransport,
   createDesktopTransport,
@@ -22,6 +29,14 @@ import {
   type ModelPreferenceStore,
   type NavigationStore,
 } from '../stores/index.js';
+
+const ReactQueryDevtools =
+  import.meta.env.DEV && import.meta.env.MODE !== 'test'
+    ? lazy(async () => {
+        const mod = await import('@tanstack/react-query-devtools');
+        return { default: mod.ReactQueryDevtools };
+      })
+    : null;
 
 export interface WorkbenchContextValue {
   client: HostClient;
@@ -90,7 +105,13 @@ export function AppProviders({
       } else {
         const transport = createWebTransport();
         client = client ?? createHostClient(transport);
-        activityTransport = activityTransport ?? createWebActivityTransport();
+        activityTransport =
+          activityTransport ??
+          createWebActivityTransport(
+            transport.ensureSession
+              ? { ensureSession: transport.ensureSession }
+              : {},
+          );
       }
     }
 
@@ -147,6 +168,11 @@ export function AppProviders({
         >
           {children}
         </ActivityProvider>
+        {ReactQueryDevtools ? (
+          <Suspense fallback={null}>
+            <ReactQueryDevtools initialIsOpen={false} />
+          </Suspense>
+        ) : null}
       </QueryClientProvider>
     </WorkbenchContext.Provider>
   );

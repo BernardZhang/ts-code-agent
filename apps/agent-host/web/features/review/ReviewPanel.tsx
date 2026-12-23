@@ -41,6 +41,31 @@ function createApproveRequestId(): string {
   return `approve-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+const MAX_FAILURE_REVISION_CHARS = 1500;
+const TRUNCATION_SUFFIX = '\n...(输出已截断)';
+
+function buildFailureRevisionPrompt(
+  exitCode: number | null | undefined,
+  rawOutput: string | null | undefined,
+): string {
+  const codeLabel =
+    typeof exitCode === 'number' ? `退出码 ${exitCode}` : '未知退出码';
+  const normalized = (rawOutput ?? '').trim();
+  if (!normalized) {
+    return `隔离验证失败（${codeLabel}），请排查并修复。`;
+  }
+  const prefix = `隔离验证失败（${codeLabel}），请修复以下报错：\n`;
+  const full = `${prefix}${normalized}`;
+  if (full.length <= MAX_FAILURE_REVISION_CHARS) {
+    return full;
+  }
+  const allowedOutputLen = Math.max(
+    0,
+    MAX_FAILURE_REVISION_CHARS - prefix.length - TRUNCATION_SUFFIX.length,
+  );
+  return `${prefix}${normalized.slice(0, allowedOutputLen)}${TRUNCATION_SUFFIX}`;
+}
+
 export interface ReviewPanelProps {
   client: HostClient;
   taskCache: TaskCacheCoordinator;
@@ -48,6 +73,7 @@ export interface ReviewPanelProps {
   canVerify: boolean;
   selectedFile?: string | null | undefined;
   onLocateReviewItem?: ((path: string) => void) | undefined;
+  onUseFailureForRevision?: ((output: string) => void) | undefined;
 }
 
 export function ReviewPanel({
@@ -57,6 +83,7 @@ export function ReviewPanel({
   canVerify,
   selectedFile,
   onLocateReviewItem,
+  onUseFailureForRevision,
 }: ReviewPanelProps) {
   const queryClient = useQueryClient();
   const { connectionStatus } = useActivityStatus();
@@ -85,6 +112,15 @@ export function ReviewPanel({
     await Promise.all([
       taskCache.refreshTask(queryClient, client, detail.taskId),
       queryClient.invalidateQueries({ queryKey: queryKeys.overview() }),
+    ]);
+  };
+
+  const refreshAfterDelivery = async () => {
+    await Promise.all([
+      taskCache.refreshTask(queryClient, client, detail.taskId),
+      queryClient.invalidateQueries({ queryKey: queryKeys.overview() }),
+      queryClient.invalidateQueries({ queryKey: ['workspaceFiles'] }),
+      queryClient.invalidateQueries({ queryKey: ['preview'] }),
     ]);
   };
 
@@ -138,7 +174,7 @@ export function ReviewPanel({
       setActionError(null);
       setConfirmOpen(false);
       approveRequestRef.current = null;
-      await refreshAfterAction();
+      await refreshAfterDelivery();
     },
     onError: async (error) => {
       setConfirmOpen(false);
@@ -157,7 +193,7 @@ export function ReviewPanel({
     retry: false,
     onSuccess: async () => {
       setActionError(null);
-      await refreshAfterAction();
+      await refreshAfterDelivery();
     },
     onError: async (error) => {
       setActionError(
@@ -362,21 +398,43 @@ export function ReviewPanel({
       </Card>
 
       {detail.snapshot.verification ? (
-        <TraceBlock
-          title={`隔离验证 · ${detail.snapshot.verification.policyId}`}
-          status={
-            detail.snapshot.verification.running
-              ? 'running'
-              : detail.snapshot.verification.report?.exitCode === 0
-                ? 'completed'
-                : 'failed'
-          }
-        >
-          {detail.snapshot.verification.report?.output ||
-            (detail.snapshot.verification.running
-              ? '验证容器运行中...'
-              : '无额外输出')}
-        </TraceBlock>
+        <div className="flex flex-col gap-2">
+          <TraceBlock
+            title={`隔离验证 · ${detail.snapshot.verification.policyId}`}
+            status={
+              detail.snapshot.verification.running
+                ? 'running'
+                : detail.snapshot.verification.report?.exitCode === 0
+                  ? 'completed'
+                  : 'failed'
+            }
+          >
+            {detail.snapshot.verification.report?.output ||
+              (detail.snapshot.verification.running
+                ? '验证容器运行中...'
+                : '无额外输出')}
+          </TraceBlock>
+          {!detail.snapshot.verification.running &&
+          detail.snapshot.verification.report?.exitCode !== 0 &&
+          onUseFailureForRevision ? (
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  onUseFailureForRevision(
+                    buildFailureRevisionPrompt(
+                      detail.snapshot.verification?.report?.exitCode,
+                      detail.snapshot.verification?.report?.output,
+                    ),
+                  )
+                }
+              >
+                将报错填入返工输入
+              </Button>
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
       <Card>

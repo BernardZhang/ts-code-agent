@@ -292,3 +292,87 @@ it('matches the packaged CJS desktop-preload.cjs bridge contract', async () => {
     undefined,
   );
 });
+
+it('does not abort the shared /api/session exchange when the first caller signal aborts', async () => {
+  let hash = '#key=once-only-token';
+  let sessionCalls = 0;
+  let resolveSession!: () => void;
+  const sessionGate = new Promise<void>((resolve) => {
+    resolveSession = resolve;
+  });
+
+  const fetchImpl: typeof fetch = vi.fn(async (input, init) => {
+    const url = String(input);
+    if (url === '/api/session') {
+      sessionCalls += 1;
+      expect(init?.signal).toBeUndefined();
+      await sessionGate;
+      return new Response(null, { status: 204 });
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  });
+
+  const transport = createWebTransport({
+    fetchImpl,
+    readLocationHash: () => hash,
+    clearLocationHash: () => {
+      hash = '';
+    },
+  });
+
+  const firstController = new AbortController();
+  const firstReq = transport.request('/tasks', {
+    signal: firstController.signal,
+  });
+  const secondReq = transport.request('/models');
+
+  firstController.abort();
+  resolveSession();
+
+  await expect(firstReq).rejects.toThrow();
+  const secondRes = await secondReq;
+  expect(secondRes.status).toBe(200);
+  expect(sessionCalls).toBe(1);
+});
+
+it('logs Desktop IPC traffic only when agent.debug.ipc is enabled', async () => {
+  const storage = new Map<string, string>();
+  const fakeLocalStorage = {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  };
+  vi.stubGlobal('localStorage', fakeLocalStorage);
+  const groupSpy = vi
+    .spyOn(console, 'groupCollapsed')
+    .mockImplementation(() => {});
+  const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const endSpy = vi.spyOn(console, 'groupEnd').mockImplementation(() => {});
+
+  try {
+    const transport = createDesktopTransport({
+      selectWorkspace: async () => null,
+      selectProjectFolder: async () => null,
+      request: async () => ({ status: 200, body: '{"ok":true}' }),
+    });
+
+    await transport.request('/models', { method: 'GET' });
+    expect(groupSpy).not.toHaveBeenCalled();
+
+    storage.set('agent.debug.ipc', '1');
+    await transport.request('/activity', { method: 'GET' });
+    expect(groupSpy).not.toHaveBeenCalled();
+
+    await transport.request('/tasks', {
+      method: 'POST',
+      body: '{"goal":"hi"}',
+    });
+    expect(groupSpy).toHaveBeenCalledTimes(1);
+    expect(groupSpy.mock.calls[0]?.[0]).toContain('[IPC] POST /tasks → 200');
+  } finally {
+    vi.unstubAllGlobals();
+    groupSpy.mockRestore();
+    logSpy.mockRestore();
+    endSpy.mockRestore();
+  }
+});

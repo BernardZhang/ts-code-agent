@@ -313,6 +313,83 @@ export async function createTaskHost(
         return json(422, { code: HostErrorCode.WORKSPACE_ACCESS_FAILED });
       }
     }
+    const projectUpdateId = /^\/api\/projects\/([0-9a-f-]{36})\/update$/u.exec(
+      path,
+    )?.[1];
+    if (method === 'POST' && projectUpdateId) {
+      const input = parseBody(
+        body,
+        z.strictObject({
+          name: z.string().trim().min(1).max(120),
+          workspace: z.string().min(1).max(8192).optional(),
+          folder: z.string().max(4096).optional(),
+          picked: z.boolean().optional(),
+        }),
+      );
+      if (contentType !== 'application/json' || !input) {
+        return json(400, { code: HostErrorCode.INVALID_PROJECT });
+      }
+      const existing = tasks.project(projectUpdateId);
+      if (!existing) {
+        return json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
+      }
+      if (input.workspace === undefined && input.folder === undefined) {
+        const updated = tasks.updateProject(projectUpdateId, input.name);
+        return updated
+          ? json(200, publicProject(updated))
+          : json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
+      }
+      const current = input.picked
+        ? readPickedProjectWorkspace?.()
+        : workspace?.();
+      if (
+        !current ||
+        current instanceof WorkspaceAccessError ||
+        (input.workspace !== undefined && current.path !== input.workspace)
+      ) {
+        return json(409, { code: HostErrorCode.WORKSPACE_CHANGED });
+      }
+      try {
+        validateRoot(current);
+        const state = await realpath(dirname(databasePath));
+        const requested = input.folder
+          ? checkedPath({ ...current, excludedState: state }, input.folder)
+          : current.path;
+        const selected = input.folder
+          ? await resolveWorkspace(requested)
+          : current;
+        const fromState = relative(state, selected.path);
+        if (
+          selected.path !== requested ||
+          (fromState !== '..' && !fromState.startsWith('..' + sep))
+        ) {
+          return json(422, { code: HostErrorCode.WORKSPACE_ACCESS_FAILED });
+        }
+        validateRoot(current);
+        const updated = tasks.updateProject(
+          projectUpdateId,
+          input.name,
+          selected,
+        );
+        return updated
+          ? json(200, publicProject(updated))
+          : json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
+      } catch {
+        return json(422, { code: HostErrorCode.WORKSPACE_ACCESS_FAILED });
+      }
+    }
+    const projectDeleteId = /^\/api\/projects\/([0-9a-f-]{36})\/delete$/u.exec(
+      path,
+    )?.[1];
+    if (method === 'POST' && projectDeleteId) {
+      if (contentType !== 'application/json') {
+        return json(400, { code: HostErrorCode.JSON_REQUIRED });
+      }
+      if (!tasks.deleteProject(projectDeleteId)) {
+        return json(404, { code: HostErrorCode.PROJECT_NOT_FOUND });
+      }
+      return json(200, { ok: true });
+    }
     const projectFiles = /^\/api\/projects\/([0-9a-f-]{36})\/files$/u.exec(
       path,
     )?.[1];
