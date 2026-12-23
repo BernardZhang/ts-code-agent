@@ -1,0 +1,52 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-background: #f1f5f2;
+  --color-foreground: #17312a;
+  --color-surface: #ffffff;
+  --color-surface-muted: #e4efe8;
+  --color-surface-subtle: #f6faf7;
+  --color-border: #cfdfd5;
+  --color-border-strong: #b9cbc0;
+  --color-primary: #143a2e;
+  --color-primary-foreground: #ffffff;
+  --color-accent: #1a6b50;
+  --color-accent-foreground: #ffffff;
+  --color-muted-foreground: #4b685c;
+  --color-ring: #44937e;
+  --color-destructive: #b42318;
+  --color-destructive-surface: #fef3f2;
+  --color-warning: #9a5b13;
+  --color-warning-surface: #fffaeb;
+  --color-success: #166534;
+  --color-success-surface: #ecfdf3;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    font-family:
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      sans-serif;
+    color: var(--color-foreground);
+    background-color: var(--color-background);
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: var(--color-border);
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+  }
+
+  dialog::backdrop {
+    background-color: rgb(20 58 46 / 0.36);
+  }
+}

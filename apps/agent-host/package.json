@@ -20,20 +20,26 @@
     "@ts-code-agent/adapters": "workspace:*",
     "@ts-code-agent/code-agent": "workspace:*",
     "@ts-code-agent/core": "workspace:*",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "highlight.js": "11.11.1",
+    "lucide-react": "^1.95.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
+    "tailwind-merge": "^3.7.3",
     "zod": "4.1.12",
     "zustand": "^5.1.1"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
     "electron": "45.5.0",
     "esbuild": "0.25.12",
+    "tailwindcss": "^4.3.5",
     "vite": "7.3.7"
   }
 }
