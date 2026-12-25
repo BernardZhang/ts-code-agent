@@ -334,7 +334,7 @@ export class AgentRunner {
           result = await executor.execute(
             tool.name,
             tool.arguments,
-            { signal },
+            { signal, runId, toolCallId: fields.toolCallId },
             options.permissions
               ? { permissions: options.permissions }
               : undefined,

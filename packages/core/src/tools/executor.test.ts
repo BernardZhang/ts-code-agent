@@ -229,3 +229,21 @@ describe('ToolExecutor', () => {
     expect(toolSignal!.aborted).toBe(false); // 工具不再收到取消信号
   });
 });
+
+it('preserves call identity while supplying the tool with its own cancellation signal', async () => {
+  const registry = new ToolRegistry();
+  const controller = new AbortController();
+  const execute = vi.fn(echoTool.execute);
+  registry.register({ ...echoTool, execute });
+  const context = {
+    signal: controller.signal,
+    runId: 'run-1',
+    toolCallId: '2:1',
+  };
+  await new ToolExecutor(registry).execute('echo', 'test', context);
+  expect(execute).toHaveBeenCalledWith(
+    'test',
+    expect.objectContaining({ runId: 'run-1', toolCallId: '2:1' }),
+  );
+  expect(execute.mock.calls[0]?.[1].signal).not.toBe(controller.signal);
+});

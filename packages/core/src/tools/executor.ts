@@ -100,7 +100,7 @@ export class ToolExecutor {
 
     return Promise.race([
       timeoutPromise,
-      tool.invoke(rawArguments, { signal: controller.signal }),
+      tool.invoke(rawArguments, { ...context, signal: controller.signal }),
     ]).finally(() => {
       clearTimeout(timmer);
       context.signal.removeEventListener('abort', onAbort);

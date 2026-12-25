@@ -68,7 +68,7 @@ function checkLimit(value: number, maximum: number): number {
 }
 
 /** KMP 前缀表：跨读取块保留匹配进度，支持重叠匹配。 */
-function buildPrefixTable(query: string): number[] {
+export function buildPrefixTable(query: string): number[] {
   const table = new Array<number>(query.length).fill(0);
   let matched = 0;
   for (let i = 1; i < query.length; i += 1) {

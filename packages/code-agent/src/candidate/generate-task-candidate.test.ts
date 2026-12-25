@@ -270,3 +270,111 @@ it.each([
     }
   },
 );
+
+it('searches and patches a large executable baseline without reading the checkout', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agent-large-candidate-'));
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  try {
+    git('init', '-q');
+    const path = 'file090.ts';
+    const source =
+      '// ' +
+      'a'.repeat(55 * 1024) +
+      '\r\nconst limit = 10;\r\nconst active = false;\r\n';
+    for (let i = 1; i <= 100; i++) {
+      const name = 'file' + String(i).padStart(3, '0') + '.ts';
+      writeFileSync(join(root, name), name === path ? source : 'other', {
+        mode: 0o755,
+      });
+    }
+    git('add', '.');
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.test',
+      'commit',
+      '-qm',
+      'base',
+    );
+    const parent = git('rev-parse', 'HEAD').trim();
+    const expectedBlob = git('rev-parse', 'HEAD:' + path).trim();
+    writeFileSync(join(root, path), 'checkout only');
+    let step = 0;
+    const provider: ModelProvider = {
+      capabilities: { structuredOutput: false },
+      stream() {
+        throw new Error('Unexpected stream');
+      },
+      async generate({ messages }) {
+        step++;
+        const last = messages.at(-1)?.content;
+        if (step === 1) {
+          return {
+            text: '',
+            usage: {},
+            toolCalls: [
+              {
+                name: CandidateTool.SEARCH,
+                arguments: { query: 'limit = 10' },
+              },
+            ],
+          };
+        }
+        if (step === 2) {
+          expect(last).toContain(path);
+          return {
+            text: '',
+            usage: {},
+            toolCalls: [
+              {
+                name: CandidateTool.READ,
+                arguments: { path, startLine: 2, endLine: 3 },
+              },
+            ],
+          };
+        }
+        if (step === 3) {
+          expect(last).toContain(expectedBlob);
+          expect(last).toContain('2 | const limit = 10;');
+          return {
+            text: '',
+            usage: {},
+            toolCalls: [
+              {
+                name: CandidateTool.PATCH,
+                arguments: {
+                  path,
+                  expectedBlob,
+                  replacements: [
+                    { oldText: 'limit = 10', newText: 'limit = 20' },
+                    { oldText: 'active = false', newText: 'active = true' },
+                  ],
+                },
+              },
+            ],
+          };
+        }
+        return { text: '完成', usage: {} };
+      },
+    };
+    const candidate = await generateTaskCandidate({
+      root,
+      parent,
+      candidateId: 'large-file',
+      goal: 'Update limit and active',
+      model: 'fake',
+      provider,
+    });
+    expect(git('show', candidate.tree + ':' + path)).toBe(
+      source
+        .replace('limit = 10', 'limit = 20')
+        .replace('active = false', 'active = true'),
+    );
+    expect(git('ls-tree', candidate.tree, path)).toContain('100755');
+    expect(git('diff', '--', path)).toContain('checkout only');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
