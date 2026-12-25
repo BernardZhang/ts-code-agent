@@ -376,6 +376,113 @@ describe('Ollama provider', () => {
     ).rejects.toHaveProperty('code', ModelErrorCode.PROTOCOL);
   });
 
+  it('兼容缺失 content、null tool_calls 及 JSON 字符串形式的对象参数', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        [
+          JSON.stringify({
+            done: false,
+            message: { role: EMessageRole.ASSISTANT, tool_calls: null },
+          }),
+          JSON.stringify({
+            done: true,
+            message: {
+              role: EMessageRole.ASSISTANT,
+              content: null,
+              tool_calls: [
+                { function: { name: 'add', arguments: '{"a":1,"b":2}' } },
+              ],
+            },
+          }),
+        ].join('\n'),
+      ),
+    );
+    const events: ModelEvent[] = [];
+    for await (const event of provider(fetcher).stream({
+      ...request,
+      tools: [addDescription],
+    })) {
+      events.push(event);
+    }
+    expect(events).toEqual([
+      {
+        type: EModelEventType.DONE,
+        result: {
+          text: '',
+          usage: {},
+          toolCalls: [{ name: 'add', arguments: { a: 1, b: 2 } }],
+        },
+      },
+    ]);
+  });
+
+  it('Ollama 返回 error parsing tool call 时自动附带纠错提示重试，最多重试 2 次', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error:
+              "error parsing tool call: invalid character '}' after top-level value",
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            done: true,
+            message: {
+              role: EMessageRole.ASSISTANT,
+              content: '',
+              tool_calls: [{ function: { name: 'add', arguments: { a: 2 } } }],
+            },
+          }),
+        ),
+      );
+
+    const events: ModelEvent[] = [];
+    for await (const event of provider(fetcher).stream({
+      ...request,
+      tools: [addDescription],
+    })) {
+      events.push(event);
+    }
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const secondBody = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body)) as {
+      messages: { role: string; content: string }[];
+    };
+    expect(secondBody.messages.at(-1)?.content).toContain(
+      'failed JSON parsing',
+    );
+    expect(events).toEqual([
+      {
+        type: EModelEventType.DONE,
+        result: {
+          text: '',
+          usage: {},
+          toolCalls: [{ name: 'add', arguments: { a: 2 } }],
+        },
+      },
+    ]);
+
+    // Exceeding retry budget still throws PROTOCOL
+    const alwaysBroken = vi.fn<typeof fetch>().mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error:
+              "error parsing tool call: invalid character '}' after top-level value",
+          }),
+        ),
+    );
+    await expect(
+      provider(alwaysBroken)
+        .stream({ ...request, tools: [addDescription] })
+        .next(),
+    ).rejects.toMatchObject({ code: ModelErrorCode.PROTOCOL });
+    expect(alwaysBroken).toHaveBeenCalledTimes(3);
+  });
+
   it('最终块文字输出后取消，不再发送完成事件，并释放读取器', async () => {
     const controller = new AbortController();
     const body = new ReadableStream<Uint8Array>({

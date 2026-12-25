@@ -85,6 +85,16 @@ export function diagnoseCandidateFailure(
         ? { ...failure, detail: 'HTTP ' + status + ' · ' + failure.detail }
         : failure;
     }
+    if (error.code === ModelErrorCode.PROTOCOL && error.message.trim()) {
+      const reason = error.message
+        .replace(/[\r\n]+/gu, ' ')
+        .trim()
+        .slice(0, 240);
+      return {
+        ...failure,
+        detail: `${failure.detail}（${reason}）`,
+      };
+    }
     return failure;
   }
   if (error instanceof ContextError) {
