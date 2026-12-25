@@ -1,6 +1,6 @@
 # Desktop / Web 工作台客户端重构技术方案
 
-本方案描述计划实施的目标架构。当前实现和既有交付语义见[工作台技术设计](technical-design.md)，任务负责人和验证顺序见[重构实施计划](client-refactor-plan.md)。
+本文保留上一轮客户端分层设计，活动快照与前端回复存储由[会话与轮次设计](technical-design.md)接替。当前实现和既有交付语义见[工作台技术设计](technical-design.md)，任务负责人和验证顺序见[重构实施计划](client-refactor-plan.md)。
 
 ## 当前问题及重构原则
 

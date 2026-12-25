@@ -1,5 +1,7 @@
 # Agent 工作台客户端架构重构实施计划
 
+本文记录 P0–P11 客户端重构。会话账本和双端推送按[工作台轮次实施计划](../superpowers/plans/2026-12-24-workbench-turns.md)推进。
+
 > 面向负责实施、审查和集成的 Agent。本计划适用于独立任务分支和 Git worktree 并行开发。按任务 ID 分派，完成验收后交由集成负责人合并。未经用户授权不提交、推送或创建 PR。
 >
 > 建议执行时使用 `superpowers:executing-plans`；若由统一调度 Agent 管理多个工作 Agent，可使用 `superpowers:subagent-driven-development`。任务清单以复选框记录。

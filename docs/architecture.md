@@ -2,6 +2,10 @@
 
 状态：Day 1–3 已实现，Day 4 实现及验收边界见 docs/learning/day-04.md；Day 2 验证和限制见 docs/learning/day-02.md；Day 3 记录见 docs/learning/day-03.md。本文同时描述后续演进；验证结果见 README。
 
+工作台改版由 Host 持有会话账本与副作用记录，HTTP/SSE 和桌面 IPC 共享轮次契约。Core 提供通用运行事件，Code Agent 提供候选及工具摘要。实施状态与边界见[工作台技术设计](agent-ui/technical-design.md)。
+
+连续任务的轮次、候选保留与双模式续改见[连续工作会话](agent-ui/continuous-session.md)。
+
 ## 1. 设计原则
 
 采用 CLI 优先、少量 workspace 包、包内按能力分模块的结构。将通用 Agent 机制、外部协议接入和代码领域能力分离，以适配六阶段学习与交付节奏（当前排期见 learning-roadmap.md）。
