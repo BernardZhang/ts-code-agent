@@ -114,6 +114,25 @@ it('distinguishes HTTP 200 reply vs 201 candidate, text/plain diff, and body siz
     status: 400,
     code: HostErrorCode.INVALID_TASK,
   });
+
+  // Verify exact 32 KiB UTF-8 boundary with Chinese and escaped characters
+  expect(HOST_REQUEST_BODY_LIMIT).toBe(32 * 1024);
+  const encoder = new TextEncoder();
+  const baseOverhead = encoder.encode(JSON.stringify({ goal: '' })).byteLength;
+  const escapedOverhead = encoder.encode(JSON.stringify({ goal: '"' })).byteLength - baseOverhead; // 2 bytes for \"
+  const exactGoal = 'a'.repeat(HOST_REQUEST_BODY_LIMIT - baseOverhead - escapedOverhead) + '"';
+  expect(encoder.encode(JSON.stringify({ goal: exactGoal })).byteLength).toBe(
+    HOST_REQUEST_BODY_LIMIT,
+  );
+  await expect(client.createTask({ goal: exactGoal })).resolves.toMatchObject({
+    kind: CandidateCommandKind.CANDIDATE,
+  });
+  await expect(
+    client.createTask({ goal: exactGoal + 'a' }),
+  ).rejects.toMatchObject({
+    status: 400,
+    code: HostErrorCode.INVALID_TASK,
+  });
 });
 
 it('recovers after an initial Web session exchange failure without caching the rejection', async () => {

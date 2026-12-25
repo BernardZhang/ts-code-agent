@@ -1,3 +1,6 @@
+import {createHash} from 'node:crypto';
+import {captureDirectoryTree} from './directory-snapshot.js';
+import { TaskTurnKind,type TaskTurn } from './ui-contract.js';
 import { diagnoseCandidateFailure } from './candidate-diagnostics.js';
 import { realpath } from 'node:fs/promises';
 import { dirname, relative, sep } from 'node:path';
@@ -32,7 +35,8 @@ import {
 } from './file-review.js';
 import { listWorkspaceFiles } from './workspace-files.js';
 import {
-  evaluateDelivery,
+  CANDIDATE_GOAL_BYTE_LIMIT,
+  evaluateDelivery,inspectDeliveryIntent,DeliveryRefStatus,readCandidateDiffSummary,runCandidateGit,
   CandidateProposalMissing,
   EvaluationStatus,
   UNVERIFIED_APPROVAL_ATTEMPT_ID,
@@ -63,7 +67,7 @@ import {
 import { RunActivity } from './run-activity.js';
 import { configuredTaskRunner, type RunTask } from './run-task.js';
 import {
-  deliverDirectory,
+  publishedDirectoryMatches,deliverDirectory,
   listDirectoryChanges,
 } from './directory-delivery.js';
 import {
@@ -88,7 +92,22 @@ const TASK_PATH =
   /^\/api\/tasks\/([a-z0-9][a-z0-9-]{0,79})(?:\/(diff|files|approve|review|verify|revise|history|resume-delivery|withdraw-delivery|direct))?$/u;
 const HISTORICAL_DIFF =
   /^\/api\/tasks\/([a-z0-9][a-z0-9-]{0,79})\/history\/([a-z0-9][a-z0-9-]{0,79})\/diff$/u;
-const MAX_REVISIONS_PER_TASK = 3;
+function sessionContext(turns:TaskTurn[]) {
+  const initialGoal=turns.find(t=>t.kind===TaskTurnKind.USER_GOAL)?.text??turns[0]?.text;
+  return initialGoal?{initialGoal,turns:turns.map(({revision,kind,text,reply,turnChanges})=>({revision,kind,text,reply,turnChanges}))}:undefined;
+}
+function noteTurn(text:string,revision:number|null,kind=TaskTurnKind.TIMELINE_EVENT,reply='',inputTokens:(number|null)[]=[],trimmed=false):Omit<TaskTurn,'turnSeq'> {
+ return {text,revision,kind,reply,inputTokens,trimmed,candidateId:null,createdAt:Date.now(),turnChanges:[]};
+}
+const taskInputTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(
+    (value) => Buffer.byteLength(value, 'utf8') <= CANDIDATE_GOAL_BYTE_LIMIT,
+    { message: `Input exceeds ${CANDIDATE_GOAL_BYTE_LIMIT} UTF-8 bytes.` },
+  );
+
 const approvalSchema = z.strictObject({
   requestId: z.string().min(1).max(128),
   revision: z.number().int().nonnegative(),
@@ -230,6 +249,15 @@ export async function createTaskHost(
     };
   }
 
+  async function collectCandidates(taskId:string){
+    tasks.queueExpiredCandidates(taskId);
+    const root=tasks.read(taskId).root;
+    for(const item of tasks.orphanedCandidates()){
+      // Only GC archived candidates. Other tasks may currently be sealing a reservation.
+      if(item.root!==root || !tasks.turns(taskId).some(t=>t.candidateId===item.id)) continue;
+      try { await releaseCandidate(root,item.id,item.tree);tasks.forgetCandidate(root,item.id); } catch { /* startup recovery retries */ }
+    }
+  }
   function makeDirectRepairCallback(
     taskId: string,
     project: NonNullable<ReturnType<TaskStateStore['project']>>,
@@ -261,7 +289,7 @@ export async function createTaskHost(
         (root, candidateId, tree) =>
           tasks.reserveCandidate(root, candidateId, tree),
         undefined,
-        model,
+        model,undefined,undefined,sessionContext(tasks.turns(taskId)),
       );
       signal.throwIfAborted();
       const nextRevision = currentTask.snapshot.revision + 1;
@@ -274,7 +302,7 @@ export async function createTaskHost(
           reviewedItemIds: [],
           verification: null,
         },
-        diagnosticFeedback,
+        diagnosticFeedback,undefined,{...generated,kind:TaskTurnKind.AUTO_REPAIR},
       );
       tasks.forgetCandidate(
         generated.task.root,
@@ -294,6 +322,7 @@ export async function createTaskHost(
             signal,
           }),
       );
+      await collectCandidates(taskId);
       return {
         checkpointId: writeResult.checkpointId,
         afterTree: generated.task.snapshot.tree,
@@ -675,7 +704,7 @@ export async function createTaskHost(
       const input = parseBody(
         body,
         z.strictObject({
-          goal: z.string().trim().min(1).max(2048),
+          draftId:z.uuid().optional(),goal: taskInputTextSchema,
           projectId: z.uuid().optional(),
           context: replyContextSchema,
           model: z.string().trim().min(1).max(256).optional(),
@@ -737,6 +766,7 @@ export async function createTaskHost(
           input.model,
           input.runRequestId ? (delta) => activity.reply(id, delta) : undefined,
           (count) => activity.recordInputTokens(id, count),
+          input.draftId?sessionContext(tasks.draftTurns(input.draftId,project?.id??'')):undefined,
         );
         signal.throwIfAborted();
         tasks.register(
@@ -744,7 +774,7 @@ export async function createTaskHost(
           candidate.task,
           input.goal,
           project?.id,
-          activity.inputTokens(id),
+          activity.inputTokens(id),{...candidate,...(input.draftId?{draftId:input.draftId}:{})},
         );
         if (project && executionMode === ExecutionMode.DIRECT) {
           const latestProject = tasks.project(project.id);
@@ -824,6 +854,7 @@ export async function createTaskHost(
         ) {
           completed = true;
           const inputTokens = activity.inputTokens(id);
+          if(input.draftId) tasks.appendDraft(input.draftId,project?.id??'',noteTurn(input.goal,null,TaskTurnKind.CLARIFICATION,error.reply,inputTokens,error.trimmed));
           return json(200, {
             reply: error.reply,
             ...(inputTokens.length ? { inputTokens } : {}),
@@ -867,7 +898,7 @@ export async function createTaskHost(
       if (!snapshot) {
         return json(404, { code: HostErrorCode.CANDIDATE_NOT_FOUND });
       }
-      const patch = await loadTaskPatch({ ...current, snapshot });
+      const patch = await loadTaskPatch({ ...current,parent:tasks.archivedParent(taskId,candidateId)??current.parent, snapshot });
       if (patch === null) {
         return json(409, { code: HostErrorCode.REVIEW_ARTIFACT_CHANGED });
       }
@@ -912,7 +943,7 @@ export async function createTaskHost(
                 ),
               }
             : {}),
-          ...tasks.conversation(taskId),
+          ...tasks.conversation(taskId),turns:tasks.turns(taskId),
           snapshot: task.snapshot,
           delivery: delivery
             ? {
@@ -1005,7 +1036,7 @@ export async function createTaskHost(
         body,
         z.strictObject({
           revision: z.number().int().nonnegative(),
-          feedback: z.string().trim().min(1).max(2048),
+          feedback: taskInputTextSchema,
           context: replyContextSchema,
           model: z.string().trim().min(1).max(256).optional(),
           runRequestId: z.uuid().optional(),
@@ -1040,12 +1071,12 @@ export async function createTaskHost(
         const latestCkpt = tasks.latestDirectCheckpoint(taskId);
         if (
           latestCkpt &&
-          latestCkpt.status !== DirectCheckpointStatus.APPLIED
+          (latestCkpt.status === DirectCheckpointStatus.PENDING || latestCkpt.status===DirectCheckpointStatus.CONFLICT)
         ) {
           return json(409, {
             code: HostErrorCode.CHECKPOINT_CONFLICT,
             detail:
-              '当前检查点已撤销、挂起或存在冲突，不能在此基础上继续修订。',
+              '当前检查点挂起或存在冲突，不能在此基础上继续修订。',
           });
         }
       }
@@ -1057,11 +1088,8 @@ export async function createTaskHost(
       if (task.snapshot.revision !== input.revision) {
         return json(409, { code: HostErrorCode.STALE_REVISION });
       }
-      if (
-        tasks.conversation(taskId).feedback.length >= MAX_REVISIONS_PER_TASK
-      ) {
-        return json(409, { code: HostErrorCode.REVISION_LIMIT_REACHED });
-      }
+      const delivered=intents.latest(taskId);
+      const published=delivered?.status===IntentStatus.PUBLISHED?delivered:undefined;
       const report = task.snapshot.verification?.report;
       const feedback =
         report && report.exitCode !== 0
@@ -1085,19 +1113,39 @@ export async function createTaskHost(
       let failureDetail: string | undefined;
       let generated: Awaited<ReturnType<RunTask>> | undefined;
       try {
+        let source=task.snapshot.tree;
+        if(taskModeForRevise===ExecutionMode.DIRECT && task.directory){
+          const target=task.directory;
+          const checkpoint=tasks.latestDirectCheckpoint(taskId);
+          const expected=checkpoint?.status===DirectCheckpointStatus.UNDONE?checkpoint.beforeTree:source;
+          source=await rootWriteLock.run(target.path,async()=>{
+            const tree=await captureDirectoryTree(task.root,target,['.venv'],signal);
+            // The baseline ref keeps external edits reachable through Git housekeeping.
+            await runCandidateGit(task.root,['update-ref','refs/agent-ui/session-baselines/'+taskId,tree],{maxBuffer:1024,signal});
+            if(tree!==expected){
+              const changes=await readCandidateDiffSummary(task.root,expected,tree,signal);
+              tasks.appendTurn(taskId,noteTurn('已同步外部修改：'+changes.map(c=>c.path).join('、'),input.revision));
+            }
+            return tree;
+          });
+        }
         generated = await run(
           feedback,
           signal,
-          task,
+          {...task,parent:published?.commit??task.parent,snapshot:{...task.snapshot,tree:source}},
           (label) => activity.progress(id, label),
           (root, candidateId, tree) =>
             tasks.reserveCandidate(root, candidateId, tree),
           input.context,
           input.model,
           input.runRequestId ? (delta) => activity.reply(id, delta) : undefined,
-          (count) => activity.recordInputTokens(id, count),
+          (count) => activity.recordInputTokens(id, count),sessionContext(tasks.turns(taskId)),
         );
         signal.throwIfAborted();
+        if(published) {
+          const valid=task.directory?await publishedDirectoryMatches({...task,directory:task.directory},published,signal):(await inspectDeliveryIntent(task.root,published.ref,published.commit,published.expected,signal)).status===DeliveryRefStatus.PUBLISHED;
+          if(!valid) return json(409,{code:HostErrorCode.CHECKPOINT_CONFLICT,detail:'已交付基线发生外部变更。'});
+        }
         const next = generated.task.snapshot;
         const nextRevision = input.revision + 1;
         tasks.update(
@@ -1110,7 +1158,7 @@ export async function createTaskHost(
             verification: null,
           },
           input.feedback,
-          activity.inputTokens(id),
+          activity.inputTokens(id),{...generated,...(published?{publishedCommit:published.commit}:{})},
         );
         if (taskModeForRevise === ExecutionMode.DIRECT) {
           if (input.runRequestId) {
@@ -1123,11 +1171,7 @@ export async function createTaskHost(
           const targetDir = generated.task.directory ?? task.directory;
           if (targetDir) {
             const storeRoot = generated.task.root;
-            const prevCkpt = tasks.latestDirectCheckpoint(taskId);
-            const beforeTree =
-              prevCkpt?.status === DirectCheckpointStatus.APPLIED
-                ? prevCkpt.afterTree
-                : task.snapshot.tree;
+            const beforeTree=source;
             const writeResult = await rootWriteLock.run(targetDir.path, () =>
               applyDirectWrite({
                 store: tasks,
@@ -1172,6 +1216,7 @@ export async function createTaskHost(
         }
         completed = true;
         tasks.forgetCandidate(generated.task.root, next.candidateId);
+        await collectCandidates(taskId);
         return json(201, { taskId, candidateId: next.candidateId });
       } catch (error) {
         if (
@@ -1192,6 +1237,7 @@ export async function createTaskHost(
         ) {
           completed = true;
           const inputTokens = activity.inputTokens(id);
+          tasks.appendTurn(taskId,noteTurn(input.feedback,input.revision,TaskTurnKind.CLARIFICATION,error.reply,inputTokens,error.trimmed));
           return json(200, {
             reply: error.reply,
             ...(inputTokens.length ? { inputTokens } : {}),
@@ -1257,6 +1303,7 @@ export async function createTaskHost(
             detail: '当前没有可撤销的已写入检查点。',
           });
         }
+        if(ckpt.checkpointId!==tasks.latestDirectCheckpoint(taskId)?.checkpointId) return json(409,{code:HostErrorCode.CHECKPOINT_CONFLICT});
         const undone = await rootWriteLock.run(task.directory.path, () =>
           undoDirectCheckpoint({
             store: tasks,
@@ -1266,6 +1313,7 @@ export async function createTaskHost(
             signal: shutdown.signal,
           }),
         );
+        if(undone.status===DirectCheckpointStatus.UNDONE) tasks.appendTurn(taskId,noteTurn('已撤销本轮写入。',input.revision));
         return json(
           undone.status === DirectCheckpointStatus.UNDONE ? 200 : 409,
           undone,
@@ -1654,6 +1702,7 @@ export async function createTaskHost(
           },
           shutdown.signal,
         );
+        await collectCandidates(taskId);
         return json(200, { status });
       } catch (error) {
         if (
@@ -1670,6 +1719,8 @@ export async function createTaskHost(
     return json(404, { code: HostErrorCode.ROUTE_NOT_FOUND });
   }
 
+  const activeRequests=new Map<string,{fingerprint:string;request:Promise<TaskHostResponse>}>();
+  const activeDrafts=new Set<string>();
   return {
     activity,
     request(method: string, path: string, contentType?: string, body?: string) {
@@ -1677,6 +1728,17 @@ export async function createTaskHost(
         return Promise.resolve(json(503, { code: HostErrorCode.HOST_CLOSING }));
       }
       const [, taskId, action] = TASK_PATH.exec(path) ?? [];
+      const command=method==='POST' && contentType==='application/json' && (path==='/api/tasks'||action==='revise')?parseBody(body,z.object({runRequestId:z.uuid().optional(),draftId:z.uuid().optional()})):undefined;
+      const requestId=command?.runRequestId;
+      const draftId=command?.draftId;
+      const fingerprint=createHash('sha256').update(path+'\n'+(body??'')).digest('hex');
+      if(requestId) {
+        const active=activeRequests.get(requestId);
+        if(active) return active.fingerprint===fingerprint?active.request:Promise.resolve(json(409,{code:HostErrorCode.INVALID_TASK}));
+        const stored=tasks.runResult(requestId);
+        if(stored) return Promise.resolve(stored.fingerprint===fingerprint?{status:Number(stored.status),contentType:'application/json; charset=utf-8',body:String(stored.body)}:json(409,{code:HostErrorCode.INVALID_TASK}));
+      }
+      if(draftId && activeDrafts.has(draftId)) return Promise.resolve(json(409,{code:HostErrorCode.TASK_RUNNING}));
       const operation =
         method === 'POST' &&
         taskId &&
@@ -1701,13 +1763,20 @@ export async function createTaskHost(
         }
         taskOperations.set(operation.taskId, operation.action);
       }
-      const request = dispatch(method, path, contentType, body)
+      if(draftId) activeDrafts.add(draftId);
+      const request = dispatch(method, path, contentType, body).then(response=>{
+        if(requestId && (response.status===200 || response.status===201)) tasks.saveResult(requestId,fingerprint,response.status,response.body);
+        return response;
+      })
         .catch(() => json(500, { code: HostErrorCode.HOST_ERROR }))
         .finally(() => {
+          if(requestId) activeRequests.delete(requestId);
+          if(draftId) activeDrafts.delete(draftId);
           if (operation) {
             taskOperations.delete(operation.taskId);
           }
         });
+      if(requestId) activeRequests.set(requestId,{fingerprint,request});
       inFlight.add(request);
       void request.then(() => inFlight.delete(request));
       return request;

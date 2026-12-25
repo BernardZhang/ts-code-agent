@@ -57,7 +57,7 @@ export interface TaskReplyContext {
 }
 
 export const TASK_REPLY_CONTEXT_LIMIT = 512;
-export const HOST_REQUEST_BODY_LIMIT = 4096;
+export const HOST_REQUEST_BODY_LIMIT = 32 * 1024;
 
 export interface ModelCatalog {
   models: string[];

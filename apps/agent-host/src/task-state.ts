@@ -3,12 +3,16 @@ import { WorkspaceMode } from './workspace-contract.js';
 import type { ResolvedWorkspace } from './workspace.js';
 import { isAbsolute } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import type { DeliverySnapshot } from '@ts-code-agent/code-agent';
+import {
+  CANDIDATE_GOAL_BYTE_LIMIT,
+  type DeliverySnapshot,
+} from '@ts-code-agent/code-agent';
 import { z } from 'zod';
 import { IntentStatus } from './delivery-intents.js';
 import type { DirectoryTarget } from './directory-path.js';
 import { openHostState } from './host-state-db.js';
 import {
+  TaskTurnKind,taskTurnSchema,type TaskTurn,
   DirectCheckpointStatus,
   DirectValidationStatus,
   ExecutionMode,
@@ -113,7 +117,14 @@ const taskExecutionRowSchema = z.strictObject({
 const id = z.string().min(1).max(128);
 const oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u);
 const revision = z.number().int().nonnegative();
-const taskInput = z.string().trim().min(1).max(2048);
+const taskInput = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(
+    (value) => Buffer.byteLength(value, 'utf8') <= CANDIDATE_GOAL_BYTE_LIMIT,
+    { message: `Task input exceeds ${CANDIDATE_GOAL_BYTE_LIMIT} UTF-8 bytes.` },
+  );
 const taskSummarySchema = z.strictObject({
   taskId: id,
   goal: taskInput.nullable(),
@@ -196,6 +207,11 @@ const rowSchema = z.strictObject({
   directory: z.string().nullable(),
 });
 
+interface TurnMetadata {
+ reply?:string; turnChanges?:TaskTurn['turnChanges']; trimmed?:boolean; kind?:TaskTurnKind;
+ draftId?:string; publishedCommit?:string;
+}
+
 export interface RegisteredTask {
   root: string;
   parent: string;
@@ -219,12 +235,37 @@ export class TaskStateStore {
     this.db = openHostState(path);
   }
 
+  turns(taskId:string):TaskTurn[] {
+    return this.db.prepare('SELECT seq,data FROM task_turns WHERE taskId=? ORDER BY seq').all(taskId).map(row=>taskTurnSchema.parse({...JSON.parse(String(row.data)),turnSeq:row.seq}));
+  }
+  appendTurn(taskId:string,turn:Omit<TaskTurn,'turnSeq'>) {
+    this.db.prepare('INSERT INTO task_turns(taskId,data) VALUES(?,?)').run(taskId,JSON.stringify(turn));
+  }
+  draftTurns(draft:string,scope:string):TaskTurn[] {
+    this.db.prepare('DELETE FROM draft_turns WHERE created < ?').run(Date.now()-7*86400000);
+    return this.db.prepare('SELECT seq,data FROM draft_turns WHERE draft=? AND scope=? ORDER BY seq').all(draft,scope).map(row=>taskTurnSchema.parse({...JSON.parse(String(row.data)),turnSeq:row.seq}));
+  }
+  appendDraft(draft:string,scope:string,turn:Omit<TaskTurn,'turnSeq'>) {
+    this.db.prepare('INSERT INTO draft_turns(draft,scope,data,created) VALUES(?,?,?,?)').run(draft,scope,JSON.stringify(turn),Date.now());
+    this.db.exec('DELETE FROM draft_turns WHERE seq IN (SELECT seq FROM draft_turns ORDER BY seq DESC LIMIT -1 OFFSET 4096)');
+  }
+  runResult(id:string) {
+    return this.db.prepare('SELECT fingerprint,status,body FROM run_results WHERE id=?').get(id);
+  }
+  saveResult(id:string,fingerprint:string,status:number,body:string) {
+    this.db.prepare('INSERT INTO run_results VALUES(?,?,?,?)').run(id,fingerprint,status,body);
+  }
+  archivedParent(taskId:string,candidateId:string) {
+    return z.string().nullable().optional().parse(this.db.prepare('SELECT parent FROM candidate_history WHERE taskId=? AND candidateId=?').get(taskId,candidateId)?.parent);
+  }
+
   register(
     taskId: string,
     task: RegisteredTask,
     goal?: string,
     projectId?: string,
     inputTokens?: (number | null)[],
+    meta?: TurnMetadata,
   ): void {
     const row = rowSchema.parse({
       root: task.root,
@@ -263,7 +304,11 @@ export class TaskStateStore {
           )
           .run(taskId, projectId);
       }
-    });
+      if(meta?.draftId) {
+        this.db.prepare('INSERT INTO task_turns(taskId,data) SELECT ?,data FROM draft_turns WHERE draft=? AND scope=? ORDER BY seq').run(taskId,meta.draftId,projectId??'');
+        this.db.prepare('DELETE FROM draft_turns WHERE draft=? AND scope=?').run(meta.draftId,projectId??'');
+      }
+    }, meta);
   }
 
   list() {
@@ -930,6 +975,7 @@ export class TaskStateStore {
     snapshot: DeliverySnapshot,
     feedback?: string,
     inputTokens?: (number | null)[],
+    meta?: TurnMetadata,
   ): void {
     const data = serialize(snapshot);
     if (snapshot.revision !== expectedRevision + 1) {
@@ -939,11 +985,11 @@ export class TaskStateStore {
       const result = this.db
         .prepare(
           `
-        UPDATE tasks SET revision = ?, snapshot = ?
+        UPDATE tasks SET revision = ?, snapshot = ?, parent=coalesce(?,parent), expected=coalesce(?,expected)
         WHERE id = ? AND revision = ?
         AND NOT EXISTS (
           SELECT 1 FROM delivery_intents AS d WHERE d.taskId = tasks.id AND (
-            d.status IN (?, ?) OR (d.status = ? AND EXISTS (
+            d.status = ? OR (d.status = ? AND d.revision=tasks.revision AND d."commit" IS NOT ?) OR (d.status = ? AND EXISTS (
               SELECT 1 FROM directory_delivery_files AS f
               WHERE f.taskId = d.taskId AND f.requestId = d.requestId
             ))
@@ -953,11 +999,11 @@ export class TaskStateStore {
         )
         .run(
           snapshot.revision,
-          data,
+          data,meta?.publishedCommit??null,meta?.publishedCommit??null,
           taskId,
           expectedRevision,
           IntentStatus.PENDING,
-          IntentStatus.PUBLISHED,
+          IntentStatus.PUBLISHED,meta?.publishedCommit??null,
           IntentStatus.CONFLICT,
         );
       if (result.changes !== 1) {
@@ -965,7 +1011,7 @@ export class TaskStateStore {
           'Task revision is stale, missing, or delivery is pending.',
         );
       }
-    });
+    },meta);
   }
 
   private withTaskInput(
@@ -974,6 +1020,7 @@ export class TaskStateStore {
     input: string | undefined,
     inputTokens: (number | null)[] | undefined,
     write: () => void,
+    meta?:TurnMetadata,
   ): void {
     if (input === undefined) {
       write();
@@ -983,7 +1030,8 @@ export class TaskStateStore {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       write();
-      this.db
+      this.appendTurn(taskId,{kind:meta?.kind??(snapshot.revision===0?TaskTurnKind.USER_GOAL:TaskTurnKind.USER_REVISION),text,reply:meta?.reply??'',candidateId:snapshot.candidateId,revision:snapshot.revision,inputTokens:inputTokens??[],createdAt:Date.now(),turnChanges:meta?.turnChanges??[],trimmed:meta?.trimmed??false});
+      if(meta?.kind!==TaskTurnKind.AUTO_REPAIR) this.db
         .prepare(
           'INSERT INTO task_inputs (taskId, revision, candidateId, text, inputTokens) VALUES (?, ?, ?, ?, ?)',
         )
@@ -1001,6 +1049,24 @@ export class TaskStateStore {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  queueExpiredCandidates(taskId:string) {
+    const recentCandidates=20;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const rows=this.db.prepare(`SELECT h.candidateId AS id,json_extract(h.snapshot,'$.tree') AS tree,t.root FROM candidate_history h JOIN tasks t ON t.id=h.taskId
+        WHERE h.taskId=? AND h.rowid NOT IN(SELECT rowid FROM candidate_history WHERE taskId=? ORDER BY revision DESC LIMIT ?)
+        AND h.rowid<>(SELECT min(rowid) FROM candidate_history WHERE taskId=?)
+        AND NOT EXISTS(SELECT 1 FROM delivery_intents d WHERE d.taskId=h.taskId AND d.tree=json_extract(h.snapshot,'$.tree') AND (d.status IN (?,?) OR d."commit"=t.parent))
+        AND NOT EXISTS(SELECT 1 FROM direct_checkpoints c WHERE c.taskId=h.taskId AND json_extract(h.snapshot,'$.tree') IN(c.beforeTree,c.afterTree)
+          AND (c.status IN (?,?) OR c.rowid=(SELECT rowid FROM direct_checkpoints WHERE taskId=h.taskId ORDER BY createdAt DESC,rowid DESC LIMIT 1)))`).all(taskId,taskId,recentCandidates,taskId,IntentStatus.PENDING,IntentStatus.CONFLICT,DirectCheckpointStatus.PENDING,DirectCheckpointStatus.CONFLICT);
+      for(const row of rows) {
+        this.db.prepare('INSERT OR IGNORE INTO candidate_reservations(root,id,tree) VALUES(?,?,?)').run(row.root!,row.id!,row.tree!);
+        this.db.prepare('DELETE FROM candidate_history WHERE taskId=? AND candidateId=?').run(taskId,row.id!);
+      }
+      this.db.exec('COMMIT');
+    } catch(error){this.db.exec('ROLLBACK');throw error;}
   }
 
   reserveCandidate(root: string, candidateId: string, tree: string): void {
@@ -1038,7 +1104,7 @@ export class TaskStateStore {
         WHERE t.root = c.root AND h.candidateId = c.id
       ) AND NOT EXISTS (
         SELECT 1 FROM delivery_intents d JOIN tasks t ON t.id = d.taskId
-        WHERE t.root = c.root AND d.candidateId = c.id
+        WHERE t.root = c.root AND d.candidateId = c.id AND d.status IN ('pending','conflict')
       )
     `,
       )

@@ -1,13 +1,24 @@
-import { ModelError, ModelErrorCode } from '@ts-code-agent/core';
-import { mkdtemp, rm } from 'node:fs/promises';
+import {
+  EMessageRole,
+  ModelError,
+  ModelErrorCode,
+  type ModelProvider,
+  type ModelRequest,
+} from '@ts-code-agent/core';
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { CandidateProposalMissing } from '@ts-code-agent/code-agent';
 import { expect, it } from 'vitest';
 import { createTaskHost } from './task-host.js';
-import type { RunTask } from './run-task.js';
+import { configuredTaskRunner, type RunTask } from './run-task.js';
 import { TaskStateStore } from './task-state.js';
+import { HOST_REQUEST_BODY_LIMIT, HostErrorCode } from './ui-contract.js';
 import { VERIFY_CHECK } from './verify-task.js';
+
+const execFileAsync = promisify(execFile);
 
 it('retains successful task inputs across restart and keeps old records readable', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'agent-task-conversation-'));
@@ -343,6 +354,181 @@ it('runs independent creates and checks concurrently while reserving each task f
     releaseCreates.resolve();
     releaseChecks.resolve();
     await host.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('enforces 32,768 UTF-8 byte body limit and allows 5 consecutive user revisions while rejecting stale revisions', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'agent-task-limits-'));
+  let candidateCounter = 0;
+  const run: RunTask = async () => {
+    candidateCounter += 1;
+    return {
+      taskId: 'task-rev',
+      task: {
+        root: dir,
+        parent: 'a'.repeat(40),
+        expected: null,
+        snapshot: {
+          revision: 0,
+          candidateId: `cand-${candidateCounter}`,
+          tree: 'b'.repeat(40),
+          reviewItemIds: [],
+          reviewedItemIds: [],
+          policyId: 'policy-1',
+          requiredCheckIds: [],
+          verification: null,
+          unresolvedConflict: false,
+        },
+      },
+    };
+  };
+  const host = await createTaskHost(join(dir, 'host.db'), run);
+  try {
+    // 32,768 exact UTF-8 bytes including Chinese + escaped quote passes; 32,769 fails
+    const baseBytes = Buffer.byteLength(JSON.stringify({ goal: '' }), 'utf8');
+    const escapedBytes =
+      Buffer.byteLength(JSON.stringify({ goal: '中"' }), 'utf8') - baseBytes;
+    const exactGoal =
+      '中"' + 'a'.repeat(HOST_REQUEST_BODY_LIMIT - baseBytes - escapedBytes);
+    const exactBody = JSON.stringify({ goal: exactGoal });
+    expect(Buffer.byteLength(exactBody, 'utf8')).toBe(HOST_REQUEST_BODY_LIMIT);
+
+    const okCreate = await host.request(
+      'POST',
+      '/api/tasks',
+      'application/json',
+      exactBody,
+    );
+    expect(okCreate.status).toBe(201);
+
+    const oversizedBody = JSON.stringify({ goal: exactGoal + 'a' });
+    expect(Buffer.byteLength(oversizedBody, 'utf8')).toBe(
+      HOST_REQUEST_BODY_LIMIT + 1,
+    );
+    const rejectedCreate = await host.request(
+      'POST',
+      '/api/tasks',
+      'application/json',
+      oversizedBody,
+    );
+    expect(rejectedCreate.status).toBe(400);
+
+    // 5 consecutive user revisions succeed
+    for (let rev = 0; rev < 5; rev += 1) {
+      const res = await host.request(
+        'POST',
+        '/api/tasks/task-rev/revise',
+        'application/json',
+        JSON.stringify({
+          revision: rev,
+          feedback: `User revision #${rev + 1}`,
+        }),
+      );
+      expect(res.status).toBe(201);
+    }
+
+    // Stale revision returns 409
+    const stale = await host.request(
+      'POST',
+      '/api/tasks/task-rev/revise',
+      'application/json',
+      JSON.stringify({ revision: 3, feedback: 'Stale revision' }),
+    );
+    expect(stale.status).toBe(409);
+    expect(JSON.parse(stale.body).code).toBe(HostErrorCode.STALE_REVISION);
+  } finally {
+    await host.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('forwards >4,096-char Chinese input verbatim through configuredTaskRunner and reports context budget error when too small', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'agent-runner-long-cn-'));
+  const repoDir = join(dir, 'repo');
+  const stateDir = join(dir, 'state');
+  await execFileAsync('git', ['init', repoDir]);
+  await execFileAsync('git', ['-C', repoDir, 'config', 'user.email', 'test@example.com']);
+  await execFileAsync('git', ['-C', repoDir, 'config', 'user.name', 'Test']);
+  await writeFile(join(repoDir, 'README.md'), '# hello\n', 'utf8');
+  await execFileAsync('git', ['-C', repoDir, 'add', '.']);
+  await execFileAsync('git', ['-C', repoDir, 'commit', '-m', 'init']);
+
+  const receivedRequests: ModelRequest[] = [];
+  const fakeProvider: ModelProvider = {
+    capabilities: { structuredOutput: false },
+    async generate(request) {
+      receivedRequests.push(request);
+      return {
+        text: '收到你的长中文需求。',
+        usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 },
+      };
+    },
+  };
+
+  // 4,500 Chinese chars = 13,500 UTF-8 bytes (> 4,096 chars, <= 32 KiB)
+  const longChineseGoal = '请详细解释当前仓库结构并检查配置项。'.repeat(250);
+  expect(longChineseGoal.length).toBeGreaterThan(4096);
+
+  try {
+    const runner = configuredTaskRunner(
+      stateDir,
+      {
+        AGENT_UI_WORKSPACE: repoDir,
+        AGENT_CONTEXT_LENGTH: '65536',
+      },
+      undefined,
+      { provider: fakeProvider },
+    );
+    expect(runner).toBeDefined();
+
+    const host = await createTaskHost(join(dir, 'host.db'), runner);
+    try {
+      const res = await host.request(
+        'POST',
+        '/api/tasks',
+        'application/json',
+        JSON.stringify({ goal: longChineseGoal }),
+      );
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body)).toMatchObject({
+        reply: '收到你的长中文需求。',
+      });
+      expect(receivedRequests.length).toBeGreaterThanOrEqual(1);
+      const userMessage = receivedRequests[0]?.messages.find(
+        (m) => m.role === EMessageRole.USER,
+      );
+      expect(userMessage?.content).toContain(longChineseGoal);
+    } finally {
+      await host.close();
+    }
+
+    // Small context length triggers context budget error (422 CANDIDATE_CONTEXT_LIMIT)
+    const tightRunner = configuredTaskRunner(
+      stateDir,
+      {
+        AGENT_UI_WORKSPACE: repoDir,
+        AGENT_CONTEXT_LENGTH: '2048',
+      },
+      undefined,
+      { provider: fakeProvider },
+    );
+    const tightHost = await createTaskHost(join(dir, 'host-tight.db'), tightRunner);
+    try {
+      const res = await tightHost.request(
+        'POST',
+        '/api/tasks',
+        'application/json',
+        JSON.stringify({ goal: longChineseGoal }),
+      );
+      expect(res.status).toBe(422);
+      expect(JSON.parse(res.body)).toMatchObject({
+        code: HostErrorCode.CANDIDATE_CONTEXT_LIMIT,
+      });
+    } finally {
+      await tightHost.close();
+    }
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });

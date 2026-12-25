@@ -1,6 +1,20 @@
 import type { DeliverySnapshot } from '@ts-code-agent/code-agent';
 import { z } from 'zod';
 import {
+  DIRECT_ARGV_BYTE_LIMIT,
+  directArgvSchema,
+  directChallengeSchema,
+  ExecutionMode,
+  GrantScope,
+  idSchema,
+  inputTokensSchema,
+  IntentStatus,
+  oidSchema,
+  revisionSchema,
+  ValidationChannel,
+  type DirectChallenge,
+} from './shared-contract.js';
+import {
   ChangeKind,
   HOST_REQUEST_BODY_LIMIT,
   TASK_REPLY_CONTEXT_LIMIT,
@@ -17,11 +31,19 @@ import {
 
 export {
   ChangeKind,
+  DIRECT_ARGV_BYTE_LIMIT,
+  directArgvSchema,
+  directChallengeSchema,
+  ExecutionMode,
+  GrantScope,
   HOST_REQUEST_BODY_LIMIT,
+  IntentStatus,
   TASK_REPLY_CONTEXT_LIMIT,
+  ValidationChannel,
   WorkspaceEntryKind,
   WorkspaceMode,
   type CandidateFiles,
+  type DirectChallenge,
   type FilePreview,
   type ModelCatalog,
   type ProjectSummary,
@@ -30,14 +52,9 @@ export {
   type WorkspaceFiles,
 };
 
-export const VERIFY_CHECK = 'isolated-validation';
+export * from './conversations/contract.js';
 
-export enum IntentStatus {
-  PENDING = 'pending',
-  PUBLISHED = 'published',
-  CONFLICT = 'conflict',
-  WITHDRAWN = 'withdrawn',
-}
+export const VERIFY_CHECK = 'isolated-validation';
 
 export enum ActivityStatus {
   RUNNING = 'running',
@@ -106,22 +123,6 @@ export enum HostErrorCode {
   UNKNOWN = 'unknownHostError',
 }
 
-export enum ExecutionMode {
-  ISOLATED_REVIEW = 'isolated_review',
-  DIRECT = 'direct',
-}
-
-export enum ValidationChannel {
-  STATIC = 'static',
-  LOCAL_SANDBOX = 'local_sandbox',
-  DOCKER = 'docker',
-}
-
-export enum GrantScope {
-  ONCE = 'once',
-  PROJECT = 'project',
-}
-
 export enum DirectAction {
   AUTHORIZE = 'authorize',
   DECLINE = 'decline',
@@ -147,7 +148,6 @@ export enum DirectValidationStatus {
   STALE = 'stale',
 }
 
-export const DIRECT_ARGV_BYTE_LIMIT = 2048;
 export const DIRECT_MAX_REPAIRS_LIMIT = 3;
 
 export enum DeliveryReadinessReason {
@@ -173,11 +173,6 @@ export interface AgentDesktop {
     body?: string,
   ): Promise<{ status: number; body: string }>;
 }
-
-const idSchema = z.string().min(1).max(128);
-const oidSchema = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u);
-const revisionSchema = z.number().int().nonnegative();
-const inputTokensSchema = z.array(z.number().int().nonnegative().nullable());
 
 export const workspaceSchema: z.ZodType<Workspace> = z.strictObject({
   path: z.string().min(1),
@@ -329,20 +324,6 @@ export const directoryChangeSchema = z.strictObject({
   kind: z.enum(ChangeKind),
 });
 
-const utf8ByteLength = (value: string): number =>
-  new TextEncoder().encode(value).byteLength;
-
-export const directArgvSchema = z
-  .array(z.string().min(1).max(1024))
-  .min(1)
-  .max(32)
-  .refine(
-    (argv) =>
-      argv.every((item) => !item.includes('\0')) &&
-      utf8ByteLength(JSON.stringify(argv)) <= DIRECT_ARGV_BYTE_LIMIT,
-    { message: 'Command argv exceeds size or safety limits.' },
-  );
-
 export const validationPresetSchema = z.strictObject({
   channel: z.enum(ValidationChannel),
   entryPath: z.string().min(1).max(1024).optional(),
@@ -408,17 +389,6 @@ export type UpdateProjectExecutionInput = z.infer<
   typeof updateProjectExecutionInputSchema
 >;
 
-export const directChallengeSchema = z.strictObject({
-  challengeId: idSchema,
-  channel: z.enum(ValidationChannel),
-  argv: directArgvSchema,
-  cwd: z.string().min(1),
-  scriptPreview: z.string().max(4096).optional(),
-  policyId: idSchema,
-});
-
-export type DirectChallenge = z.infer<typeof directChallengeSchema>;
-
 export const directRunDetailSchema = z.strictObject({
   checkpointId: idSchema.nullable(),
   checkpointStatus: z.enum(DirectCheckpointStatus).nullable(),
@@ -452,6 +422,21 @@ export const directTaskActionInputSchema = z.strictObject({
 
 export type DirectTaskActionInput = z.infer<typeof directTaskActionInputSchema>;
 
+export enum TaskTurnKind {
+ USER_GOAL = 'user_goal',
+ USER_REVISION = 'user_revision',
+ CLARIFICATION = 'clarification',
+ AUTO_REPAIR = 'auto_repair',
+ TIMELINE_EVENT = 'timeline_event',
+}
+
+export const taskTurnSchema = z.object({
+ turnSeq: z.number().int(), kind: z.enum(TaskTurnKind), text: z.string(), reply: z.string(),
+ revision: revisionSchema.nullable(), candidateId: z.string().nullable(),
+ turnChanges: z.array(z.object({path:z.string(),kind:z.string()})),
+ inputTokens: inputTokensSchema, createdAt: z.number(), trimmed:z.boolean().optional(),
+});
+export type TaskTurn = z.infer<typeof taskTurnSchema>;
 export const taskDetailSchema = z.strictObject({
   taskId: idSchema,
   projectId: z.uuid().optional(),
@@ -462,6 +447,7 @@ export const taskDetailSchema = z.strictObject({
   goal: z.string().nullable(),
   inputTokens: inputTokensSchema.optional(),
   feedback: z.array(taskFeedbackSchema),
+  turns: z.array(taskTurnSchema).optional(),
   snapshot: deliverySnapshotSchema,
   delivery: taskDeliverySchema.nullable(),
   currentPolicyId: z.string().nullable(),
@@ -560,6 +546,7 @@ export interface UpdateProjectInput {
 }
 
 export interface CreateTaskInput {
+  draftId?: string;
   goal: string;
   projectId?: string;
   context?: TaskReplyContext;

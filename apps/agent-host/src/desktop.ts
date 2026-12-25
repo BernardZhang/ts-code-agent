@@ -20,6 +20,7 @@ import {
   resolveDesktopPreloadPath,
 } from './desktop-dev.js';
 import { startDesktopHost } from './desktop-host-client.js';
+import { HOST_REQUEST_BODY_LIMIT } from './ui-contract.js';
 
 const SCHEME = 'agent-ui';
 const CHANNEL = 'agent:task-request';
@@ -205,7 +206,7 @@ async function launch() {
               path !== '/workspace/preview' &&
               !taskWritePath.test(path)) ||
               typeof body !== 'string' ||
-              Buffer.byteLength(body) > 4096))
+              Buffer.byteLength(body, 'utf8') > HOST_REQUEST_BODY_LIMIT))
         ) {
           throw new Error('IPC request rejected.');
         }

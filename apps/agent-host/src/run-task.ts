@@ -1,4 +1,4 @@
-import { EAgentEventType } from '@ts-code-agent/core';
+import { EAgentEventType, type ModelProvider } from '@ts-code-agent/core';
 import { readOllamaSettings } from './model-catalog.js';
 import type { TaskReplyContext } from './workspace-contract.js';
 import { randomUUID } from 'node:crypto';
@@ -24,6 +24,7 @@ import {
 } from './workspace.js';
 import type { RegisteredTask } from './task-state.js';
 
+type SessionContext=NonNullable<Parameters<typeof generateTaskCandidate>[0]['session']>;
 export type RunTask = (
   goal: string,
   signal: AbortSignal,
@@ -34,7 +35,8 @@ export type RunTask = (
   selectedModel?: string,
   onReply?: (delta: string | null) => void,
   onInputTokens?: (count: number | null) => void,
-) => Promise<{ taskId: string; task: RegisteredTask }>;
+  session?: SessionContext,
+) => Promise<{ taskId: string; task: RegisteredTask;reply?:string;turnChanges?:{path:string;kind:string}[];trimmed?:boolean }>;
 
 const settings = z.object({
   workspace: z.string().min(1),
@@ -47,7 +49,7 @@ export function configuredTaskRunner(
   state: string,
   env = process.env,
   selected?: ResolvedWorkspace,
-  options?: { forceDirectorySnapshot?: boolean },
+  options?: { forceDirectorySnapshot?: boolean; provider?: ModelProvider },
 ): RunTask | undefined {
   if (!env.AGENT_UI_WORKSPACE) {
     return undefined;
@@ -57,10 +59,12 @@ export function configuredTaskRunner(
     contextLength: env.AGENT_CONTEXT_LENGTH ?? 8192,
   });
   const ollama = readOllamaSettings(env);
-  const provider = new OllamaProvider({
-    baseUrl: ollama.baseUrl,
-    timeoutMs: 120_000,
-  });
+  const provider =
+    options?.provider ??
+    new OllamaProvider({
+      baseUrl: ollama.baseUrl,
+      timeoutMs: 120_000,
+    });
   return async (
     goal,
     signal,
@@ -70,7 +74,7 @@ export function configuredTaskRunner(
     context,
     selectedModel,
     onReply,
-    onInputTokens,
+    onInputTokens,session,
   ) => {
     progress?.('正在读取工作区');
     const workspace = selected ?? (await resolveWorkspace(config.workspace));
@@ -128,7 +132,7 @@ export function configuredTaskRunner(
         parent,
         sourceTree: previous?.snapshot.tree,
         candidateId: taskId,
-        goal,
+        goal,session,direct:options?.forceDirectorySnapshot,
         context,
         provider,
         model: selectedModel ?? ollama.model,
@@ -162,7 +166,7 @@ export function configuredTaskRunner(
         },
       });
       progress?.('正在准备可审阅的差异');
-      if (candidate.files.length === 0) {
+      if (candidate.turnChanges.length === 0) {
         throw new CandidateGenerationError(CandidateFailureReason.NO_CHANGES);
       }
       if (directory) {
@@ -186,7 +190,7 @@ export function configuredTaskRunner(
         }
       }
       return {
-        taskId,
+        taskId,reply:candidate.reply,trimmed:candidate.trimmed,turnChanges:candidate.turnChanges,
         task: {
           root,
           parent,
