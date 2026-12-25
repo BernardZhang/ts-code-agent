@@ -65,6 +65,14 @@ function logIpcExchange(entry: {
   }
   const statusLabel = entry.response ? String(entry.response.status) : 'ERROR';
   const title = `[IPC] ${entry.method} ${entry.path} → ${statusLabel} (${entry.durationMs}ms)`;
+  if (
+    entry.path.startsWith('/conversation') ||
+    entry.path.startsWith('/tasks')
+  ) {
+    console.groupCollapsed(title);
+    console.groupEnd();
+    return;
+  }
   if (typeof console.groupCollapsed === 'function') {
     console.groupCollapsed(title);
     if (entry.requestBody !== undefined) {
@@ -82,6 +90,7 @@ function logIpcExchange(entry: {
 
 export function createDesktopTransport(desktop: AgentDesktop): HostTransport {
   return {
+    observeConversation: desktop.observeConversation,
     async request(
       path: string,
       options?: TransportRequestOptions,

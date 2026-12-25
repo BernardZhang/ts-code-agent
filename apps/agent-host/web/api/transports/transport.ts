@@ -14,6 +14,7 @@ export interface TransportResponse {
 }
 
 export interface HostTransport {
+  observeConversation?: import('../../../src/ui-contract.js').AgentDesktop['observeConversation'];
   request(
     path: string,
     options?: TransportRequestOptions,

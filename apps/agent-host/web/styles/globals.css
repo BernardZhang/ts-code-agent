@@ -50,3 +50,27 @@
     background-color: rgb(20 58 46 / 0.36);
   }
 }
+
+.workbench-inspector {
+  width: clamp(360px, 38vw, 560px);
+  flex-shrink: 0;
+}
+
+@media (width < 1120px) {
+  .workbench-inspector {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(100%, 560px);
+    z-index: 20;
+    box-shadow: -6px 0 20px rgb(20 58 46 / 0.14);
+  }
+}
+
+@media (width < 800px) {
+  .workbench-sidebar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 30;
+    box-shadow: 6px 0 20px rgb(20 58 46 / 0.14);
+  }
+}

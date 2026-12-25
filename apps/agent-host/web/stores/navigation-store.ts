@@ -35,17 +35,10 @@ export interface NavigationState {
 export type NavigationStore = StoreApi<NavigationState>;
 
 export function createNavigationStore(
-  initialDraftId = 'draft-1',
+  initialDraftId:string = crypto.randomUUID(),
   nextDraftId?: () => string,
 ): NavigationStore {
-  let counter = 1;
-  const allocateDraftId =
-    nextDraftId ??
-    (() => {
-      counter += 1;
-      return `draft-${counter}`;
-    });
-
+  const allocateDraftId=nextDraftId??(()=>crypto.randomUUID());
   const initialLocation: ScopeLocation = {
     kind: ScopeKind.DRAFT,
     projectId: null,

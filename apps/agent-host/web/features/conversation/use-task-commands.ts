@@ -3,9 +3,7 @@ import { useCallback } from 'react';
 import {
   CandidateCommandKind,
   HostErrorCode,
-  TASK_REPLY_CONTEXT_LIMIT,
   type TaskDetail,
-  type TaskReplyContext,
 } from '../../../src/ui-contract.js';
 import {
   HostRequestError,
@@ -20,32 +18,8 @@ import {
   type ConversationStore,
   type ModelPreferenceStore,
   type NavigationStore,
-  type ReplyTurn,
   type ScopeLocation,
 } from '../../stores/index.js';
-
-function buildReplyContext(
-  replies: readonly ReplyTurn[],
-): TaskReplyContext | undefined {
-  const last = replies.at(-1);
-  if (!last) {
-    return undefined;
-  }
-  return {
-    prompt: last.prompt.slice(0, TASK_REPLY_CONTEXT_LIMIT),
-    reply: last.reply.slice(0, TASK_REPLY_CONTEXT_LIMIT),
-  };
-}
-
-function createRequestId(): string {
-  if (
-    typeof crypto !== 'undefined' &&
-    typeof crypto.randomUUID === 'function'
-  ) {
-    return crypto.randomUUID();
-  }
-  return `req-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
 
 export interface UseTaskCommandsOptions {
   client: HostClient;
@@ -80,7 +54,7 @@ export function useTaskCommands({
       }
 
       const model = modelStore.getState().selectedModel;
-      const requestId = createRequestId();
+      const requestId = crypto.randomUUID();
       const locked = conversationStore
         .getState()
         .beginSend(scope, requestId, text, model, Date.now());
@@ -88,7 +62,7 @@ export function useTaskCommands({
         return;
       }
 
-      const context = buildReplyContext(convState.replies);
+
 
       try {
         if (location.kind === ScopeKind.DRAFT) {
@@ -97,7 +71,7 @@ export function useTaskCommands({
             runRequestId: requestId,
             ...(model ? { model } : {}),
             ...(location.projectId ? { projectId: location.projectId } : {}),
-            ...(context ? { context } : {}),
+            draftId:location.draftId,
           });
 
           conversationStore.getState().completeSend(scope, requestId, result);
@@ -134,7 +108,7 @@ export function useTaskCommands({
           feedback: text,
           runRequestId: requestId,
           ...(model ? { model } : {}),
-          ...(context ? { context } : {}),
+
         });
 
         conversationStore.getState().completeSend(scope, requestId, result);
@@ -148,7 +122,7 @@ export function useTaskCommands({
               queryKey: queryKeys.history(location.taskId),
             }),
           ]);
-        }
+        } else { await taskCache.refreshTask(queryClient,client,location.taskId); }
       } catch (error) {
         if (error instanceof HostRequestError) {
           conversationStore.getState().failSend(scope, requestId, {

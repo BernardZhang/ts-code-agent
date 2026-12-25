@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import { ExecutionMode, type TaskDetail } from '../../../src/ui-contract.js';
+import {
+  TaskTurnKind,
+  ExecutionMode,
+  type TaskDetail,
+} from '../../../src/ui-contract.js';
 import type { HostClient, TaskCacheCoordinator } from '../../api/index.js';
 import {
   Message,
@@ -107,7 +111,12 @@ export function ConversationPanel({
     }
   }, [activeRun?.id, cancelRun, client, conv.activeRequestId]);
 
-  const followKey = `${scope}:${conv.replies.length}:${taskDetail?.feedback.length ?? 0}:${activeRun?.reply?.length ?? 0}`;
+  const [patch, setPatch] = useState<{
+    scope: string;
+    id: string;
+    text: string;
+  } | null>(null);
+  const followKey = `${scope}:${conv.replies.length}:${taskDetail?.turns?.length ?? taskDetail?.feedback.length ?? 0}:${activeRun?.reply?.length ?? 0}`;
 
   return (
     <section
@@ -120,7 +129,129 @@ export function ConversationPanel({
             ref={threadRef}
             className="mx-auto flex w-full max-w-3xl flex-col gap-3"
           >
-            {location.kind === ScopeKind.TASK && taskDetail ? (
+            {location.kind === ScopeKind.TASK && taskDetail?.turns ? (
+              <>
+                {taskDetail.turns.map((turn) => {
+                  const current =
+                    taskDetail.snapshot.candidateId === turn.candidateId;
+                  const evidence = (
+                    <>
+                      {turn.reply && (
+                        <MarkdownContent
+                          text={turn.reply}
+                          className="markdown-content text-sm"
+                        />
+                      )}
+                      {turn.inputTokens.length > 0 && (
+                        <Badge variant="outline">
+                          输入 Token：{turn.inputTokens.join(' / ')}
+                        </Badge>
+                      )}
+                      {turn.turnChanges.map((c) => (
+                        <Badge key={c.path} variant="secondary">
+                          {c.kind} · {c.path}
+                        </Badge>
+                      ))}
+                      {turn.trimmed && (
+                        <p className="text-xs text-muted-foreground">
+                          较早轮次已按上下文预算压缩。
+                        </p>
+                      )}
+                      {turn.candidateId &&
+                        (current ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={onOpenReview}
+                          >
+                            打开审阅
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={async () => {
+                              const id = turn.candidateId!;
+                              try {
+                                setPatch({
+                                  scope,
+                                  id,
+                                  text: await client.getHistoricalDiff(
+                                    taskDetail.taskId,
+                                    id,
+                                  ),
+                                });
+                              } catch {
+                                setPatch({
+                                  scope,
+                                  id,
+                                  text: '此候选的历史差异暂不可用。',
+                                });
+                              }
+                            }}
+                          >
+                            查看历史 Diff
+                          </Button>
+                        ))}
+                      {patch?.scope === scope &&
+                        patch.id === turn.candidateId && (
+                          <pre className="overflow-auto whitespace-pre-wrap">
+                            {patch.text}
+                          </pre>
+                        )}
+                    </>
+                  );
+                  if (turn.kind === TaskTurnKind.TIMELINE_EVENT) {
+                    return (
+                      <p
+                        key={turn.turnSeq}
+                        className="text-xs text-muted-foreground"
+                      >
+                        {turn.text}
+                      </p>
+                    );
+                  }
+                  if (turn.kind === TaskTurnKind.AUTO_REPAIR) {
+                    return (
+                      <TraceBlock
+                        key={turn.turnSeq}
+                        title={'自动修复 · r' + turn.revision}
+                        status="completed"
+                      >
+                        {turn.text}
+                        {evidence}
+                      </TraceBlock>
+                    );
+                  }
+                  return (
+                    <div key={turn.turnSeq} className="flex flex-col gap-2">
+                      <Message role={MessageRole.USER}>{turn.text}</Message>
+                      <Message
+                        role={MessageRole.ASSISTANT}
+                        header={
+                          <span>
+                            Code Agent{' '}
+                            {turn.candidateId ? '· r' + turn.revision : ''}
+                          </span>
+                        }
+                      >
+                        {evidence}
+                      </Message>
+                    </div>
+                  );
+                })}
+                {taskDetail.executionMode === ExecutionMode.DIRECT &&
+                  taskDetail.direct && (
+                    <DirectResultCard
+                      client={client}
+                      taskCache={taskCache}
+                      taskDetail={taskDetail}
+                      onOpenExplorer={onOpenExplorer}
+                      onOpenReview={onOpenReview}
+                    />
+                  )}
+              </>
+            ) : location.kind === ScopeKind.TASK && taskDetail ? (
               <>
                 {taskDetail.goal ? (
                   <div className="flex flex-col gap-2.5">
@@ -284,22 +415,23 @@ export function ConversationPanel({
               </>
             ) : null}
 
-            {conv.replies.map((turn, idx) => (
-              <div key={idx} className="flex flex-col gap-2.5">
-                <Message role={MessageRole.USER} header={<span>我</span>}>
-                  <p className="m-0 whitespace-pre-wrap">{turn.prompt}</p>
-                </Message>
-                <Message
-                  role={MessageRole.ASSISTANT}
-                  header={<span>Code Agent</span>}
-                >
-                  <MarkdownContent
-                    text={turn.reply}
-                    className="markdown-content text-sm"
-                  />
-                </Message>
-              </div>
-            ))}
+            {(location.kind === ScopeKind.DRAFT || !taskDetail?.turns) &&
+              conv.replies.map((turn, idx) => (
+                <div key={idx} className="flex flex-col gap-2.5">
+                  <Message role={MessageRole.USER} header={<span>我</span>}>
+                    <p className="m-0 whitespace-pre-wrap">{turn.prompt}</p>
+                  </Message>
+                  <Message
+                    role={MessageRole.ASSISTANT}
+                    header={<span>Code Agent</span>}
+                  >
+                    <MarkdownContent
+                      text={turn.reply}
+                      className="markdown-content text-sm"
+                    />
+                  </Message>
+                </div>
+              ))}
 
             {conv.sending ? (
               <Message
