@@ -98,6 +98,7 @@ export async function verifyTask(
           revision: latest.revision + 1,
           verification: settled,
         });
+        tasks.saveVerification(taskId,verification.attemptId,report);
         return settled;
       } catch (error) {
         if (

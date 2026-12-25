@@ -358,7 +358,7 @@ export async function runDirectValidationWithAutoRepair(options: {
 
   while (true) {
     attempt += 1;
-    const attemptId = `att-${randomUUID().slice(0, 8)}`;
+    const attemptId = `att-${randomUUID()}`;
 
     let report: DirectValidationReportRecord;
     let canAutoRepair = false;
@@ -510,6 +510,8 @@ export async function runDirectValidationWithAutoRepair(options: {
       };
     }
 
+    report.attemptId = attemptId;
+    report.argv = options.challenge.argv;
     options.store.saveDirectValidationReport(report);
 
     // Decide whether to auto-repair

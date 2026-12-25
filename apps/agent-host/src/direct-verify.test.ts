@@ -14,7 +14,10 @@ import { runCandidateGit } from '@ts-code-agent/code-agent';
 import { snapshotDirectory } from './directory-snapshot.js';
 import { createTaskHost } from './task-host.js';
 import {
-  DirectAction,
+  ActionKind,
+  TurnIntent,
+  TurnItemKind,
+  TurnStatus,
   DirectValidationStatus,
   ExecutionMode,
   GrantScope,
@@ -305,19 +308,42 @@ describe('M3 Direct Validation, Authorization, and Auto-Repair', () => {
         }),
       );
 
-      // Create task -> writes buggy sum.js, pauses at AWAITING_AUTHORIZATION
-      const createRes = await host.request(
-        'POST',
-        '/api/tasks',
-        'application/json',
-        JSON.stringify({
-          goal: 'Implement sum(a, b)',
-          projectId: project.id,
-          runRequestId: randomUUID(),
-        }),
-      );
-      expect(createRes.status).toBe(201);
-      const { taskId } = JSON.parse(createRes.body) as { taskId: string };
+      const conversationId = randomUUID();
+      const url = '/api/conversations/' + conversationId;
+      const post = (path: string, data: object) =>
+        host.request('POST', path, 'application/json', JSON.stringify(data));
+      expect(
+        (
+          await post('/api/conversations', {
+            conversationId,
+            projectId: project.id,
+            workspaceIdentity: resolved.identity,
+            executionMode: ExecutionMode.DIRECT,
+            configRevision: 1,
+          })
+        ).status,
+      ).toBe(201);
+      const createRes = await post(url + '/turns', {
+        requestId: randomUUID(),
+        text: 'Implement sum(a, b)',
+        references: [],
+        model: null,
+        intent: TurnIntent.AUTO,
+        expected: null,
+      });
+      expect(createRes.status).toBe(202);
+      await expect
+        .poll(
+          () =>
+            host.ledger.snapshot(conversationId).conversation.active?.status,
+        )
+        .toBe(TurnStatus.WAITING_AUTHORIZATION);
+      const first = host.ledger.snapshot(conversationId);
+      const taskId = first.conversation.current!.taskId;
+      const turn = first.turns[0]!;
+      const authorization = turn.items.find(
+        (item) => item.kind === TurnItemKind.AUTHORIZATION,
+      )!;
       expect(sandboxCalls).toBe(0);
 
       const awaitingRes = await host.request('GET', `/api/tasks/${taskId}`);
@@ -338,19 +364,25 @@ describe('M3 Direct Validation, Authorization, and Auto-Repair', () => {
       );
 
       // Authorize with GrantScope.PROJECT -> fails once -> auto-repairs -> passes!
-      const authRes = await host.request(
-        'POST',
-        `/api/tasks/${taskId}/direct`,
-        'application/json',
-        JSON.stringify({
-          action: DirectAction.AUTHORIZE,
-          revision: 0,
-          requestId: randomUUID(),
-          challengeId: awaiting.direct.pendingChallenge!.challengeId,
-          scope: GrantScope.PROJECT,
-        }),
+      const action = {
+        kind: ActionKind.AUTHORIZE,
+        sourceItemId: authorization.itemId,
+        expected: first.conversation.current,
+        requestId: randomUUID(),
+        challengeId: awaiting.direct.pendingChallenge!.challengeId,
+        scope: GrantScope.PROJECT,
+      };
+      const authRes = await post(
+        url + '/turns/' + turn.turnId + '/actions',
+        action,
       );
-      expect(authRes.status).toBe(200);
+      expect(authRes.status, authRes.body).toBe(202);
+      expect(
+        await post(url + '/turns/' + turn.turnId + '/actions', action),
+      ).toEqual(authRes);
+      await expect
+        .poll(() => host.ledger.snapshot(conversationId).conversation.active)
+        .toBeNull();
       expect(sandboxCalls).toBe(2);
       expect(modelCalls).toBe(2);
       expect(await readFile(join(realWorkDir, 'sum.js'), 'utf8')).toContain(
@@ -375,6 +407,37 @@ describe('M3 Direct Validation, Authorization, and Auto-Repair', () => {
           .body,
       ) as { grantSummary: { argv: string[] } | null };
       expect(execAfter.grantSummary?.argv).toEqual(['npm', 'run', 'test']);
+      const completed = host.ledger.snapshot(conversationId);
+      const write = completed.turns[0]!.items.filter(
+        (item) => item.kind === TurnItemKind.WRITE,
+      ).at(-1);
+      if (write?.kind !== TurnItemKind.WRITE) {
+        throw new Error('Missing repair checkpoint');
+      }
+      const undo = await post(url + '/turns/' + turn.turnId + '/actions', {
+        kind: ActionKind.UNDO,
+        requestId: randomUUID(),
+        sourceItemId: write.itemId,
+        expected: completed.conversation.current,
+        checkpointId: write.data.checkpointId,
+      });
+      expect(undo.status, undo.body).toBe(202);
+      await expect
+        .poll(() => host.ledger.snapshot(conversationId).conversation.active)
+        .toBeNull();
+      expect(await readFile(join(realWorkDir, 'sum.js'), 'utf8')).toBe(
+        'exports.sum = () => 0;\n',
+      );
+      expect(
+        host.ledger.snapshot(conversationId).turns[1]?.items[0]?.data,
+      ).toMatchObject({
+        checkpointIds: expect.arrayContaining([write.data.checkpointId]),
+      });
+      expect(
+        completed.turns[0]!.items.filter(
+          (item) => item.kind === TurnItemKind.VALIDATION,
+        ).map((item) => item.data),
+      ).toMatchObject([{ exitCode: 1 }, { exitCode: 0 }]);
     } finally {
       await host.close();
       await rm(dir, { recursive: true, force: true });

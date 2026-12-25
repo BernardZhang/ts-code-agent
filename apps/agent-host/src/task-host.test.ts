@@ -448,7 +448,13 @@ it('forwards >4,096-char Chinese input verbatim through configuredTaskRunner and
   const repoDir = join(dir, 'repo');
   const stateDir = join(dir, 'state');
   await execFileAsync('git', ['init', repoDir]);
-  await execFileAsync('git', ['-C', repoDir, 'config', 'user.email', 'test@example.com']);
+  await execFileAsync('git', [
+    '-C',
+    repoDir,
+    'config',
+    'user.email',
+    'test@example.com',
+  ]);
   await execFileAsync('git', ['-C', repoDir, 'config', 'user.name', 'Test']);
   await writeFile(join(repoDir, 'README.md'), '# hello\n', 'utf8');
   await execFileAsync('git', ['-C', repoDir, 'add', '.']);
@@ -456,6 +462,9 @@ it('forwards >4,096-char Chinese input verbatim through configuredTaskRunner and
 
   const receivedRequests: ModelRequest[] = [];
   const fakeProvider: ModelProvider = {
+    stream() {
+      throw new Error('Expected non-streaming generation');
+    },
     capabilities: { structuredOutput: false },
     async generate(request) {
       receivedRequests.push(request);
@@ -513,7 +522,10 @@ it('forwards >4,096-char Chinese input verbatim through configuredTaskRunner and
       undefined,
       { provider: fakeProvider },
     );
-    const tightHost = await createTaskHost(join(dir, 'host-tight.db'), tightRunner);
+    const tightHost = await createTaskHost(
+      join(dir, 'host-tight.db'),
+      tightRunner,
+    );
     try {
       const res = await tightHost.request(
         'POST',

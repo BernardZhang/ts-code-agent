@@ -165,6 +165,10 @@ export enum DeliveryReadinessReason {
 }
 
 export interface AgentDesktop {
+  observeConversation?(
+    cursor: import('./conversations/desktop-stream.js').StreamCursor | null,
+    listener: (frame: unknown) => void,
+  ): () => void;
   selectWorkspace(): Promise<string | null>;
   selectProjectFolder(): Promise<string | null>;
   request(
@@ -208,6 +212,20 @@ export const workspaceFilesSchema: z.ZodType<WorkspaceFiles> = z.strictObject({
 export const candidateFilesSchema: z.ZodType<CandidateFiles> = z.strictObject({
   candidateId: idSchema,
   patch: z.string(),
+  patchDigest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/u)
+    .optional(),
+  reviewDetails: z
+    .array(
+      z.strictObject({
+        id: idSchema,
+        path: z.string(),
+        line: revisionSchema,
+        header: z.string().nullable(),
+      }),
+    )
+    .optional(),
   files: z.array(
     z.strictObject({
       path: z.string().min(1),
@@ -297,6 +315,7 @@ export const hostOverviewSchema = z.strictObject({
   canVerify: z.boolean(),
   workspace: workspaceSchema.nullable().optional(),
   workspaceUnavailable: z.boolean().optional(),
+  workspaceIdentity: z.string().nullable().optional(),
 });
 
 export type HostOverview = z.infer<typeof hostOverviewSchema>;
@@ -358,6 +377,7 @@ export const projectGrantSummarySchema = z.strictObject({
 export type ProjectGrantSummary = z.infer<typeof projectGrantSummarySchema>;
 
 export const projectExecutionSettingsSchema = z.strictObject({
+  workspaceIdentity: z.string().optional(),
   projectId: z.uuid(),
   executionMode: z.enum(ExecutionMode),
   configRevision: revisionSchema,
@@ -423,18 +443,24 @@ export const directTaskActionInputSchema = z.strictObject({
 export type DirectTaskActionInput = z.infer<typeof directTaskActionInputSchema>;
 
 export enum TaskTurnKind {
- USER_GOAL = 'user_goal',
- USER_REVISION = 'user_revision',
- CLARIFICATION = 'clarification',
- AUTO_REPAIR = 'auto_repair',
- TIMELINE_EVENT = 'timeline_event',
+  USER_GOAL = 'user_goal',
+  USER_REVISION = 'user_revision',
+  CLARIFICATION = 'clarification',
+  AUTO_REPAIR = 'auto_repair',
+  TIMELINE_EVENT = 'timeline_event',
 }
 
 export const taskTurnSchema = z.object({
- turnSeq: z.number().int(), kind: z.enum(TaskTurnKind), text: z.string(), reply: z.string(),
- revision: revisionSchema.nullable(), candidateId: z.string().nullable(),
- turnChanges: z.array(z.object({path:z.string(),kind:z.string()})),
- inputTokens: inputTokensSchema, createdAt: z.number(), trimmed:z.boolean().optional(),
+  turnSeq: z.number().int(),
+  kind: z.enum(TaskTurnKind),
+  text: z.string(),
+  reply: z.string(),
+  revision: revisionSchema.nullable(),
+  candidateId: z.string().nullable(),
+  turnChanges: z.array(z.object({ path: z.string(), kind: z.string() })),
+  inputTokens: inputTokensSchema,
+  createdAt: z.number(),
+  trimmed: z.boolean().optional(),
 });
 export type TaskTurn = z.infer<typeof taskTurnSchema>;
 export const taskDetailSchema = z.strictObject({

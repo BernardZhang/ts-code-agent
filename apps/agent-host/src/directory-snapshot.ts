@@ -38,8 +38,37 @@ export async function snapshotDirectory(
   const storage = join(statePath, 'directory-candidates');
   await mkdir(storage, { recursive: true, mode: 0o700 });
   const root = await mkdtemp(join(storage, 'task-'));
+  const git = (args:string[])=>runCandidateGit(root,args,{signal,maxBuffer:8192});
+  try {
+    await git(['init','--quiet','--template=']);
+    const tree=await captureDirectoryTree(root,directory,extraExcludedDirs,signal);
+    const parent = (
+      await git([
+        '-c',
+        'user.name=Code Agent',
+        '-c',
+        'user.email=code-agent@localhost',
+        'commit-tree',
+        tree,
+        '-m',
+        'Workspace snapshot',
+      ])
+    )
+      .toString('ascii')
+      .trim();
+    await git(['update-ref', 'HEAD', parent]);
+    return { root, parent, directory };
+  } catch (error) {
+    await rm(root, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+export async function captureDirectoryTree(root:string,directory:DirectoryTarget,extraExcludedDirs:readonly string[],signal:AbortSignal) {
+  validateRoot(directory);
+  const indexDir=await mkdtemp(join(root,'.agent-index-'));
   const git = (args: string[], input?: string | Buffer) =>
-    runCandidateGit(root, args, { maxBuffer: 8192, signal, input });
+    runCandidateGit(root, args, { maxBuffer: 8192, signal, input,index:join(indexDir,"index") });
   const extraExcludedSet = new Set(
     extraExcludedDirs.map((entry) => entry.toLowerCase()),
   );
@@ -50,7 +79,7 @@ export async function snapshotDirectory(
 
   async function capture(prefix: string): Promise<void> {
     signal.throwIfAborted();
-    const folder = prefix ? checkedPath(directory, prefix) : path;
+    const folder = prefix ? checkedPath(directory, prefix) : directory.path;
     const before = lstatSync(folder);
     if (!before.isDirectory()) {
       throw new Error('Workspace directory was replaced.');
@@ -69,7 +98,7 @@ export async function snapshotDirectory(
         extraExcludedSet.has(child.name.toLowerCase()) ||
         child.name.startsWith('.agent-direct-op-') ||
         child.name === '.agent-local-sandbox' ||
-        join(folder, child.name) === statePath ||
+        join(folder, child.name) === directory.excludedState ||
         child.isSymbolicLink() ||
         (!child.isFile() && !child.isDirectory())
       ) {
@@ -105,31 +134,14 @@ export async function snapshotDirectory(
   }
 
   try {
-    await git(['init', '--quiet', '--template=']);
     await capture('');
     if (index.length) {
       await git(['update-index', '-z', '--index-info'], index.join(''));
     }
     const tree = (await git(['write-tree'])).toString('ascii').trim();
-    const parent = (
-      await git([
-        '-c',
-        'user.name=Code Agent',
-        '-c',
-        'user.email=code-agent@localhost',
-        'commit-tree',
-        tree,
-        '-m',
-        'Workspace snapshot',
-      ])
-    )
-      .toString('ascii')
-      .trim();
-    await git(['update-ref', 'HEAD', parent]);
-    return { root, parent, directory };
-  } catch (error) {
-    await rm(root, { recursive: true, force: true });
-    throw error;
+    return tree;
+  } finally {
+    await rm(indexDir,{recursive:true,force:true});
   }
 }
 

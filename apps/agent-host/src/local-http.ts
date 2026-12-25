@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { FrameKind, type ConversationFrame } from './conversations/contract.js';
 import type { ReadModelCatalog } from './model-catalog.js';
 import type { ResolvedWorkspace, WorkspaceAccessError } from './workspace.js';
 import { readFile } from 'node:fs/promises';
@@ -159,6 +161,79 @@ export async function startAgentHost(
       ?.slice(cookieKey.length + 1);
     if (!tokenMatches(cookie, session)) {
       return json(res, 401, { code: HostErrorCode.AUTHENTICATION_REQUIRED });
+    }
+
+    const events = /^\/api\/conversations(?:\/([^/]+))?\/events$/u.exec(
+      pathname,
+    );
+    if (req.method === 'GET' && events) {
+      const id = events[1];
+      const query = new URL(req.url ?? '', origin).searchParams;
+      const streamId = query.get('streamId');
+      const afterSeq = query.get('afterSeq');
+      if (
+        id
+          ? !z.uuid().safeParse(id).success ||
+            !streamId ||
+            !z.uuid().safeParse(streamId).success ||
+            !afterSeq ||
+            !/^\d+$/u.test(afterSeq) ||
+            !Number.isSafeInteger(Number(afterSeq)) ||
+            query.size !== 2
+          : query.size !== 0
+      ) {
+        return json(res, 400, { code: HostErrorCode.INVALID_TASK });
+      }
+      if (id && !host.ledger.creationDigest(id)) {
+        return json(res, 404, { code: HostErrorCode.ROUTE_NOT_FOUND });
+      }
+      if (streams.size >= 8) {
+        return json(res, 503, {
+          code: HostErrorCode.TOO_MANY_ACTIVITY_STREAMS,
+        });
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'X-Accel-Buffering': 'no',
+      });
+      res.flushHeaders();
+      streams.add(res);
+
+      const heartbeat = setInterval(() => {
+        if (!res.write(': heartbeat\n\n')) {
+          res.destroy();
+        }
+      }, 15000);
+      res.once('close', () => {
+        clearInterval(heartbeat);
+        streams.delete(res);
+        stop?.();
+      });
+      const send = (frame: ConversationFrame) => {
+        const seq =
+          frame.kind === FrameKind.EVENTS
+            ? frame.events.at(-1)?.seq
+            : undefined;
+        const label =
+          seq === undefined ? '' : 'id: ' + streamId + ':' + seq + '\n';
+        res.write(label + 'data: ' + JSON.stringify(frame) + '\n\n');
+        if (res.writableLength > 256 * 1024) {
+          res.destroy();
+          throw new Error('Slow consumer');
+        }
+        if (frame.kind === FrameKind.RESYNC) {
+          res.end();
+        }
+      };
+      const stop =
+        id && streamId
+          ? host.stream.subscribe(
+              id,
+              { streamId, afterSeq: Number(afterSeq) },
+              send,
+            )
+          : host.stream.subscribeList(send);
+      return;
     }
 
     if (req.method === 'GET' && req.url === '/api/activity/stream') {

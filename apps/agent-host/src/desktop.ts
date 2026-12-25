@@ -1,3 +1,5 @@
+import { streamMessageSchema } from './conversations/desktop-stream.js';
+import { isConversationRoute } from './conversations/desktop-routes.js';
 import { resolveWorkspace } from './workspace.js';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -27,7 +29,7 @@ const CHANNEL = 'agent:task-request';
 const SELECT_WORKSPACE = 'agent:select-workspace';
 const assetPath = /^\/assets\/[a-zA-Z0-9_-]+\.(?:js|css)$/u;
 const taskReadPath =
-  /^\/tasks\/[a-z0-9][a-z0-9-]{0,79}(?:\/(?:diff|files|history(?:\/[a-z0-9][a-z0-9-]{0,79}\/diff)?))?$/u;
+  /^\/tasks\/[a-z0-9][a-z0-9-]{0,79}(?:\/(?:diff|files|validation\/[a-z0-9-]{1,128}|history(?:\/[a-z0-9][a-z0-9-]{0,79}\/diff)?))?$/u;
 const taskWritePath =
   /^\/tasks\/[a-z0-9][a-z0-9-]{0,79}\/(?:review|approve|verify|revise|direct|resume-delivery|withdraw-delivery)$/u;
 const webRoot = fileURLToPath(new URL('./web/', import.meta.url));
@@ -76,7 +78,7 @@ async function launch() {
   await mkdir(data, { recursive: true, mode: 0o700 });
   let workspace =
     process.env.AGENT_UI_WORKSPACE ?? (await loadDesktopWorkspace(data));
-  const host = await startDesktopHost(join(data, 'host.db'), workspace);
+  let host = await startDesktopHost(join(data, 'host.db'), workspace);
   let shuttingDown = false;
   app.on('before-quit', (event) => {
     if (shuttingDown) {
@@ -86,6 +88,7 @@ async function launch() {
     event.preventDefault();
     shuttingDown = true;
     ipcMain.removeHandler(CHANNEL);
+    ipcMain.removeHandler('agent:stream');
     ipcMain.removeHandler(SELECT_WORKSPACE);
     void host.close().then(
       () => app.exit(0),
@@ -134,6 +137,56 @@ async function launch() {
         throw new Error('IPC sender rejected.');
       }
     }
+    const subscriptions = new Set<string>();
+    let restarted=false;
+    async function restartHost(){
+      if(shuttingDown||restarted)return;
+      restarted=true;
+      try{
+        host=await startDesktopHost(join(data,'host.db'),workspace);
+        if(!window.webContents.isDestroyed())await window.webContents.reload();
+      }catch{
+        if(!window.webContents.isDestroyed())window.webContents.send('agent:host-offline');
+      }
+    }
+    void host.exited.then(restartHost);
+    const clearSubscriptions = () => {
+      for (const subscriptionId of subscriptions) {
+        try{host.stream({ type: 'unsubscribe', subscriptionId });}catch{ /* Host already exited */ }
+      }
+      subscriptions.clear();
+    };
+    window.webContents.on('did-start-navigation', clearSubscriptions);
+    window.webContents.on('destroyed', clearSubscriptions);
+    ipcMain.handle('agent:stream', (event, raw: unknown) => {
+      validateSender(event);
+      const message = streamMessageSchema.parse(raw);
+      const { subscriptionId } = message;
+      if (message.type === 'subscribe') {
+        if (subscriptions.size >= 8 || subscriptions.has(subscriptionId)) {
+          throw new Error('Invalid subscription');
+        }
+        subscriptions.add(subscriptionId);
+        host.stream(message, (frame) => {
+          if (
+            !subscriptions.has(subscriptionId) ||
+            window.webContents.isDestroyed() ||
+            window.webContents.getURL() !== page
+          ) {
+            return;
+          }
+          if (!frame) {
+            subscriptions.delete(subscriptionId);
+          }
+          window.webContents.send('agent:stream-frame', subscriptionId, frame);
+        });
+      } else if (subscriptions.has(subscriptionId)) {
+        if (message.type === 'unsubscribe') {
+          subscriptions.delete(subscriptionId);
+        }
+        host.stream(message);
+      }
+    });
     let choosing = false;
     ipcMain.handle(SELECT_WORKSPACE, async (event, forProject: unknown) => {
       validateSender(event);
@@ -195,6 +248,7 @@ async function launch() {
                 path !== '/activity' &&
                 path !== '/models' &&
                 path !== '/workspace/files' &&
+                !isConversationRoute(method, path) &&
                 !taskReadPath.test(path)))) ||
           (method === 'POST' &&
             ((path !== '/tasks' &&
@@ -204,6 +258,7 @@ async function launch() {
               ) &&
               path !== '/activity/cancel' &&
               path !== '/workspace/preview' &&
+              !isConversationRoute(method, path) &&
               !taskWritePath.test(path)) ||
               typeof body !== 'string' ||
               Buffer.byteLength(body, 'utf8') > HOST_REQUEST_BODY_LIMIT))

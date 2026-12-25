@@ -7,6 +7,37 @@ import type { AgentDesktop } from '../ui-contract.js';
 export type { AgentDesktop };
 
 const agentDesktop: AgentDesktop = {
+  observeConversation(cursor, listener) {
+    const subscriptionId = crypto.randomUUID();
+    let closed = false;
+    const receive = (
+      _event: Electron.IpcRendererEvent,
+      id: string,
+      frame: { events?: { seq: number }[] } | null,
+    ) => {
+      if (closed || id !== subscriptionId) {
+        return;
+      }
+      listener(frame);
+      const seq = frame?.events?.at(-1)?.seq;
+      if (seq !== undefined) {
+        void ipcRenderer
+          .invoke('agent:stream', { type: 'ack', subscriptionId, seq })
+          .catch(() => listener(null));
+      }
+    };
+    ipcRenderer.on('agent:stream-frame', receive);
+    void ipcRenderer
+      .invoke('agent:stream', { type: 'subscribe', subscriptionId, cursor })
+      .catch(() => listener(null));
+    return () => {
+      closed = true;
+      ipcRenderer.removeListener('agent:stream-frame', receive);
+      void ipcRenderer
+        .invoke('agent:stream', { type: 'unsubscribe', subscriptionId })
+        .catch(() => {});
+    };
+  },
   async selectWorkspace() {
     return (await ipcRenderer.invoke('agent:select-workspace')) as
       | string

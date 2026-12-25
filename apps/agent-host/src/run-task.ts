@@ -24,7 +24,13 @@ import {
 } from './workspace.js';
 import type { RegisteredTask } from './task-state.js';
 
-type SessionContext=NonNullable<Parameters<typeof generateTaskCandidate>[0]['session']>;
+type SessionContext = NonNullable<
+  Parameters<typeof generateTaskCandidate>[0]['session']
+>;
+export type RunObserver = Pick<
+  Parameters<typeof generateTaskCandidate>[0],
+  'onEvent' | 'onToolTarget' | 'references'
+>;
 export type RunTask = (
   goal: string,
   signal: AbortSignal,
@@ -36,7 +42,14 @@ export type RunTask = (
   onReply?: (delta: string | null) => void,
   onInputTokens?: (count: number | null) => void,
   session?: SessionContext,
-) => Promise<{ taskId: string; task: RegisteredTask;reply?:string;turnChanges?:{path:string;kind:string}[];trimmed?:boolean }>;
+  observer?: RunObserver,
+) => Promise<{
+  taskId: string;
+  task: RegisteredTask;
+  reply?: string;
+  turnChanges?: { path: string; kind: string }[];
+  trimmed?: boolean;
+}>;
 
 const settings = z.object({
   workspace: z.string().min(1),
@@ -74,7 +87,9 @@ export function configuredTaskRunner(
     context,
     selectedModel,
     onReply,
-    onInputTokens,session,
+    onInputTokens,
+    session,
+    observer,
   ) => {
     progress?.('正在读取工作区');
     const workspace = selected ?? (await resolveWorkspace(config.workspace));
@@ -132,7 +147,10 @@ export function configuredTaskRunner(
         parent,
         sourceTree: previous?.snapshot.tree,
         candidateId: taskId,
-        goal,session,direct:options?.forceDirectorySnapshot,
+        goal,
+        session,
+        references: observer?.references,
+        direct: options?.forceDirectorySnapshot,
         context,
         provider,
         model: selectedModel ?? ollama.model,
@@ -140,7 +158,11 @@ export function configuredTaskRunner(
         contextLength: config.contextLength,
         signal,
         beforeUpdate: (tree) => reserve?.(root, taskId, tree),
+        ...(observer?.onToolTarget
+          ? { onToolTarget: observer.onToolTarget }
+          : {}),
         onEvent(event) {
+          observer?.onEvent?.(event);
           switch (event.type) {
             case EAgentEventType.MODEL_STARTED:
               onReply?.(null);
@@ -190,7 +212,10 @@ export function configuredTaskRunner(
         }
       }
       return {
-        taskId,reply:candidate.reply,trimmed:candidate.trimmed,turnChanges:candidate.turnChanges,
+        taskId,
+        reply: candidate.reply,
+        trimmed: candidate.trimmed,
+        turnChanges: candidate.turnChanges,
         task: {
           root,
           parent,

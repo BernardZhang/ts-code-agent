@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   openSync,
   readdirSync,
+  readFileSync,
   renameSync,
   rmdirSync,
   rmSync,
@@ -101,7 +102,10 @@ function matchesDiskBlob(
   if (!actual) {
     return false;
   }
-  return actual.data.equals(expected.content);
+  return (
+    actual.data.equals(expected.content) &&
+    (stat.mode & 0o111) === (expected.mode & 0o111)
+  );
 }
 
 function ensureParentsRecording(
@@ -363,7 +367,12 @@ export async function applyDirectWrite(options: {
       const slotPath = join(backupDir, item.backupSlot);
       renameSync(absTarget, slotPath);
       const movedStat = lstatIfPresent(slotPath);
-      if (!movedStat || !movedStat.isFile()) {
+      if (
+        !movedStat ||
+        !movedStat.isFile() ||
+        !readFileSync(slotPath).equals(item.beforeBlob.content) ||
+        (movedStat.mode & 0o111) !== (item.beforeBlob.mode & 0o111)
+      ) {
         conflictPath = item.path;
         break;
       }
@@ -381,7 +390,10 @@ export async function applyDirectWrite(options: {
     if (item.kind === ChangeKind.DELETE && item.beforeBlob) {
       const slotPath = join(backupDir, item.backupSlot);
       renameSync(absTarget, slotPath);
-      if (lstatIfPresent(absTarget)) {
+      if (
+        lstatIfPresent(absTarget) ||
+        !readFileSync(slotPath).equals(item.beforeBlob.content)
+      ) {
         conflictPath = item.path;
         break;
       }
@@ -433,6 +445,31 @@ export async function undoDirectCheckpoint(options: {
     };
   }
 
+  const group = store.undoGroup(checkpoint);
+  if (
+    !group ||
+    checkpoint.rootIdentity !== target.identity ||
+    checkpoint.root !== target.path
+  ) {
+    return {
+      checkpointId,
+      status: DirectCheckpointStatus.CONFLICT,
+      writtenPaths: [],
+      conflictPath: null,
+    };
+  }
+  const paths = new Map<
+    string,
+    { first: DirectCheckpointRecord; last: DirectCheckpointRecord }
+  >();
+  for (const record of group) {
+    for (const file of record.files) {
+      paths.set(file.path, {
+        first: paths.get(file.path)?.first ?? record,
+        last: record,
+      });
+    }
+  }
   const planned: {
     path: string;
     kind: ChangeKind;
@@ -440,26 +477,27 @@ export async function undoDirectCheckpoint(options: {
     afterBlob: TreeBlob | null;
   }[] = [];
 
-  for (const file of checkpoint.files) {
-    const beforeBlob =
-      file.kind === ChangeKind.ADD
-        ? null
-        : await readTreeBlob(
-            storeRoot,
-            checkpoint.beforeTree,
-            file.path,
-            signal,
-          );
-    const afterBlob =
-      file.kind === ChangeKind.DELETE
-        ? null
-        : await readTreeBlob(
-            storeRoot,
-            checkpoint.afterTree,
-            file.path,
-            signal,
-          );
-
+  for (const [path, { first, last }] of paths) {
+    const beforeBlob = await readTreeBlob(
+      storeRoot,
+      first.beforeTree,
+      path,
+      signal,
+    );
+    const afterBlob = await readTreeBlob(
+      storeRoot,
+      last.afterTree,
+      path,
+      signal,
+    );
+    const file = {
+      path,
+      kind: beforeBlob
+        ? afterBlob
+          ? ChangeKind.MODIFY
+          : ChangeKind.DELETE
+        : ChangeKind.ADD,
+    };
     if (!matchesDiskBlob(target, file.path, afterBlob)) {
       store.settleDirectCheckpoint(
         checkpointId,
@@ -474,6 +512,9 @@ export async function undoDirectCheckpoint(options: {
       };
     }
 
+    if (!beforeBlob && !afterBlob) {
+      continue;
+    }
     planned.push({
       path: file.path,
       kind: file.kind,
@@ -541,7 +582,7 @@ export async function undoDirectCheckpoint(options: {
     };
   }
 
-  const dirsReversed = [...checkpoint.createdDirs].reverse();
+  const dirsReversed = group.flatMap((record) => record.createdDirs).reverse();
   for (const relDir of dirsReversed) {
     try {
       const absDir = checkedPath(target, relDir);
@@ -554,7 +595,7 @@ export async function undoDirectCheckpoint(options: {
     }
   }
 
-  store.settleDirectCheckpoint(checkpointId, DirectCheckpointStatus.UNDONE);
+  store.settleUndoGroup(group);
   cleanupBackupDir(backupDir);
   return {
     checkpointId,
@@ -570,8 +611,35 @@ export async function reconcilePendingDirectCheckpoints(
   const pending: DirectCheckpointRecord[] =
     store.listPendingDirectCheckpoints();
   for (const ckpt of pending) {
-    const allApplied =
-      ckpt.files.length > 0 && ckpt.files.every((file) => file.applied);
+    const task = store.read(ckpt.taskId);
+    const target = task.directory;
+    let allApplied = Boolean(
+      target &&
+        target.identity === ckpt.rootIdentity &&
+        target.path === ckpt.root &&
+        ckpt.files.length > 0,
+    );
+    if (target && allApplied) {
+      try {
+        validateRoot(target);
+        for (const file of ckpt.files) {
+          const expected = await readTreeBlob(
+            task.root,
+            ckpt.afterTree,
+            file.path,
+          );
+          if (!file.started || !matchesDiskBlob(target, file.path, expected)) {
+            allApplied = false;
+            break;
+          }
+          if (!file.applied) {
+            store.markDirectFileApplied(ckpt.checkpointId, file.path);
+          }
+        }
+      } catch {
+        allApplied = false;
+      }
+    }
     if (allApplied) {
       store.settleDirectCheckpoint(
         ckpt.checkpointId,

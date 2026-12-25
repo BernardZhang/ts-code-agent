@@ -38,6 +38,10 @@ export interface ReviewFile {
 }
 
 export interface CandidateFiles {
+  patchDigest?: string | undefined;
+  reviewDetails?:
+    | { id: string; path: string; line: number; header: string | null }[]
+    | undefined;
   candidateId: string;
   patch: string;
   files: ReviewFile[];

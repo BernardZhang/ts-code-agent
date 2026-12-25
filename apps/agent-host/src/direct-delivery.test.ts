@@ -18,6 +18,10 @@ import { TaskStateStore } from './task-state.js';
 import { resolveWorkspace } from './workspace.js';
 import {
   DirectAction,
+  ActionKind,
+  TurnItemKind,
+  TurnIntent,
+  TurnStatus,
   DirectCheckpointStatus,
   ExecutionMode,
   HostErrorCode,
@@ -333,6 +337,70 @@ describe('M2 Direct write-back, fs.link safety, and Undo', () => {
         }),
       );
       expect(switchRes.status).toBe(200);
+
+      const conversationId = randomUUID();
+      const url = '/api/conversations/' + conversationId;
+      const post = (path: string, data: object) =>
+        host.request('POST', path, 'application/json', JSON.stringify(data));
+      const created = await post('/api/conversations', {
+        conversationId,
+        projectId: project.id,
+        workspaceIdentity: resolved.identity,
+        executionMode: ExecutionMode.DIRECT,
+        configRevision: 1,
+      });
+      expect(created.status, created.body).toBe(201);
+      const send = await post(url + '/turns', {
+        requestId: randomUUID(),
+        text: 'v1',
+        references: [],
+        model: null,
+        intent: TurnIntent.AUTO,
+        expected: null,
+      });
+      expect(send.status).toBe(202);
+      await expect
+        .poll(() => host.ledger.snapshot(conversationId).conversation.active)
+        .toBeNull();
+      const first = host.ledger.snapshot(conversationId);
+      const turn = first.turns[0]!;
+      const write = turn.items.find(
+        (entry) => entry.kind === TurnItemKind.WRITE,
+      );
+      expect(turn.status).toBe(TurnStatus.COMPLETED);
+      expect(turn.items.map((item) => item.kind)).toEqual([
+        TurnItemKind.USER,
+        TurnItemKind.CHANGE,
+        TurnItemKind.WRITE,
+        TurnItemKind.VALIDATION,
+      ]);
+      if (write?.kind !== TurnItemKind.WRITE) {
+        throw new Error('Missing evidence');
+      }
+      const action = {
+        kind: ActionKind.UNDO,
+        requestId: randomUUID(),
+        sourceItemId: write.itemId,
+        expected: first.conversation.current,
+        checkpointId: write.data.checkpointId,
+      };
+      const undo = await post(
+        url + '/turns/' + turn.turnId + '/actions',
+        action,
+      );
+      expect(undo.status, undo.body).toBe(202);
+      expect(
+        await post(url + '/turns/' + turn.turnId + '/actions', action),
+      ).toEqual(undo);
+      await expect
+        .poll(() => host.ledger.snapshot(conversationId).conversation.active)
+        .toBeNull();
+      expect(
+        host.ledger.snapshot(conversationId).turns[1]?.items[0]?.kind,
+      ).toBe(TurnItemKind.UNDO);
+      expect(await readFile(join(realWorkDir, 'index.html'), 'utf8')).toBe(
+        '<h1>v0</h1>',
+      );
 
       // Create DIRECT task -> writes v1 directly to disk
       const createRes = await host.request(

@@ -277,7 +277,7 @@ export const validationItemDataSchema = z.strictObject({
   attemptId: idSchema,
   checkpointId: idSchema.nullable(),
   channel: z.enum(ValidationChannel),
-  argv: directArgvSchema,
+  argv: z.union([directArgvSchema, z.tuple([])]),
   exitCode: z.number().int().nullable(),
   elapsedMs: z.number().int().nonnegative().nullable(),
   summary: z.string().max(4096),
@@ -527,7 +527,8 @@ export const createConversationInputSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['configRevision'],
-          message: 'Conversations without a project must have configRevision 0.',
+          message:
+            'Conversations without a project must have configRevision 0.',
         });
       }
     }
@@ -646,9 +647,7 @@ export const conversationSnapshotSchema = z.strictObject({
 export type ConversationSnapshot = z.infer<typeof conversationSnapshotSchema>;
 
 export const conversationListResponseSchema = z.strictObject({
-  conversations: z
-    .array(conversationSchema)
-    .max(CONVERSATION_LIST_PAGE_LIMIT),
+  conversations: z.array(conversationSchema).max(CONVERSATION_LIST_PAGE_LIMIT),
   nextCursor: z.string().min(1).max(512).nullable(),
 });
 

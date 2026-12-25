@@ -2,6 +2,7 @@ import { realpath } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import {
   readCandidateDiffSummary,
+  hashReviewPatch,
   resolveCommitTree,
 } from '@ts-code-agent/code-agent';
 import { readWorkspaceFile, workspacePathParts } from './directory-path.js';
@@ -70,7 +71,28 @@ export async function summarizeCandidateFiles(
       'Patch file boundaries differ from the candidate inventory.',
     );
   }
+  const { patchDigest, reviewDetails } = task.snapshot;
+  if (patchDigest && hashReviewPatch(patch) !== patchDigest) {
+    throw new Error('Review patch digest mismatch');
+  }
+  if (
+    reviewDetails?.some(
+      (item) =>
+        !changes.some(
+          (change, index) =>
+            change.path === item.path &&
+            item.line >= starts[index]! &&
+            item.line < (starts[index + 1] ?? lines.length),
+        ) ||
+        (item.header !== null &&
+          lines[item.line]?.slice(0, 512) !== item.header),
+    )
+  ) {
+    throw new Error('Review item does not match patch');
+  }
   return {
+    ...(patchDigest ? { patchDigest } : {}),
+    ...(reviewDetails ? { reviewDetails: [...reviewDetails] } : {}),
     candidateId: task.snapshot.candidateId,
     patch,
     files: changes.map(({ path, before, after }, index) => ({

@@ -242,6 +242,11 @@ function applyFile(
 }
 
 /** Reconciliation never writes workspace files unless the caller explicitly resumes. */
+export async function publishedDirectoryMatches(task: RegisteredTask & {directory:DirectoryTarget},intent:StoredIntent,signal:AbortSignal) {
+ const changes=await prepareChanges(task,intent,signal);
+ return changes.every(change=>matches(readWorkspaceFile(task.directory,change.path),change.after));
+}
+
 export async function deliverDirectory(
   store: DeliveryIntentStore,
   task: RegisteredTask,

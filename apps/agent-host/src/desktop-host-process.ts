@@ -1,3 +1,4 @@
+import { createDesktopStreamHandler } from './conversations/desktop-stream.js';
 import { configuredModelCatalog } from './model-catalog.js';
 import { dirname } from 'node:path';
 import {
@@ -62,7 +63,12 @@ const handleMessage = createDesktopHostMessageHandler({
   exit: (code) => process.exit(code),
 });
 
+const handleStream = createDesktopStreamHandler(host.stream, (message) =>
+  parent.postMessage(message),
+);
 parent.on('message', ({ data }: { data: unknown }) => {
-  void handleMessage(data);
+  if (!handleStream(data)) {
+    void handleMessage(data);
+  }
 });
 parent.postMessage({ type: 'ready' });

@@ -12,7 +12,7 @@
     "package:macos": "node scripts/package-macos.mjs",
     "desktop": "electron dist/desktop.js",
     "desktop:dev": "node scripts/desktop-dev.mjs",
-    "build:web": "vite build web --outDir ../dist/web --emptyOutDir",
+    "build:web": "vite build web --config vite.config.ts --outDir ../dist/web --emptyOutDir",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json"
   },
   "dependencies": {

@@ -193,6 +193,10 @@ ${deliverySchema}
           applied INTEGER NOT NULL,
           PRIMARY KEY (checkpointId, path)
         ) STRICT;
+        CREATE TABLE IF NOT EXISTS validation_attempts (
+          taskId TEXT NOT NULL REFERENCES tasks(id), attemptId TEXT NOT NULL,
+          reportJson TEXT NOT NULL CHECK(json_valid(reportJson)), PRIMARY KEY(taskId,attemptId)
+        ) STRICT;
         CREATE TABLE IF NOT EXISTS direct_validation_reports (
           taskId TEXT PRIMARY KEY REFERENCES tasks (id) ON DELETE CASCADE,
           checkpointId TEXT NOT NULL,
@@ -227,6 +231,33 @@ ${deliverySchema}
           .some(({ name }) => name === 'inputTokens')
       ) {
         db.exec('ALTER TABLE task_inputs ADD COLUMN inputTokens TEXT');
+      }
+      if (
+        !db
+          .prepare('PRAGMA table_info(candidate_history)')
+          .all()
+          .some(({ name }) => name === 'parent')
+      ) {
+        db.exec(`ALTER TABLE candidate_history ADD COLUMN parent TEXT;
+          DROP TRIGGER archive_candidate_on_replace;
+          CREATE TRIGGER archive_candidate_on_replace AFTER UPDATE OF snapshot ON tasks
+          WHEN json_extract(OLD.snapshot,'$.candidateId') <> json_extract(NEW.snapshot,'$.candidateId')
+          BEGIN
+            INSERT INTO candidate_history(taskId,candidateId,revision,snapshot,parent)
+            VALUES(OLD.id,json_extract(OLD.snapshot,'$.candidateId'),OLD.revision,OLD.snapshot,OLD.parent);
+          END;`);
+      }
+      db.exec(`CREATE TABLE IF NOT EXISTS draft_turns(seq INTEGER PRIMARY KEY,draft TEXT NOT NULL, scope TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
+        CREATE TABLE IF NOT EXISTS run_results(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL) STRICT;`);
+      if (
+        !db.prepare("SELECT 1 FROM sqlite_schema WHERE name='task_turns'").get()
+      ) {
+        db.exec(`CREATE TABLE task_turns(seq INTEGER PRIMARY KEY, taskId TEXT NOT NULL REFERENCES tasks(id), data TEXT NOT NULL) STRICT;
+          CREATE INDEX turns_by_task ON task_turns(taskId,seq);
+          INSERT INTO task_turns(taskId,data)
+          SELECT taskId,json_object('kind',CASE WHEN revision=0 THEN 'user_goal' WHEN text LIKE '自动修复尝试 #%上一版验证失败。%' THEN 'auto_repair' ELSE 'user_revision' END,
+            'text',text,'revision',revision,'reply','','candidateId',candidateId,'inputTokens',json(coalesce(inputTokens,'[]')),
+            'turnChanges',json('[]'),'createdAt',0) FROM task_inputs ORDER BY taskId,revision;`);
       }
       db.exec('COMMIT');
     } catch (error) {
