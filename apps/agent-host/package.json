@@ -16,6 +16,7 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@tanstack/react-query": "^5.108.9",
     "@ts-code-agent/adapters": "workspace:*",
     "@ts-code-agent/code-agent": "workspace:*",

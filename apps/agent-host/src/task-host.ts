@@ -4,10 +4,15 @@ import { conversationRoutes } from './conversations/conversation-routes.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { releaseCandidate } from '@ts-code-agent/code-agent';
+import { isSpeechRoute } from './speech/speech-contract.js';
+import type { SpeechProvider } from './speech/speech-provider.js';
+import { speechRoutes } from './speech/speech-routes.js';
+import { WhisperLocalProvider } from './speech/whisper-provider.js';
 import {
   createTaskService,
   json,
   parseBody,
+  TASK_PATH,
   type TaskHostResponse,
 } from './task-service.js';
 import { HostErrorCode, ConversationErrorCode } from './ui-contract.js';
@@ -26,8 +31,6 @@ import type { RunTask } from './run-task.js';
 import type { ResolvedWorkspace, WorkspaceAccessError } from './workspace.js';
 export type { TaskHostResponse } from './task-service.js';
 
-const TASK_PATH =
-  /^\/api\/tasks\/([a-z0-9][a-z0-9-]{0,79})(?:\/(diff|files|approve|review|verify|revise|history|resume-delivery|withdraw-delivery|direct))?$/u;
 export async function createTaskHost(
   databasePath: string,
   runTask?: RunTask,
@@ -41,6 +44,7 @@ export async function createTaskHost(
     project: NonNullable<ReturnType<TaskStateStore['project']>>,
   ) => RunTask | undefined,
   directRuntime?: DirectValidationRuntime,
+  speechProvider: SpeechProvider = new WhisperLocalProvider(),
 ) {
   const activity = new RunActivity(databasePath);
   let tasks: TaskStateStore;
@@ -95,7 +99,7 @@ export async function createTaskHost(
   const inFlight = new Set<Promise<unknown>>();
   const taskOperations = new Map<string, string>();
   const shutdown = new AbortController();
-  const dispatch = createTaskService({
+  const taskService = createTaskService({
     databasePath,
     tasks,
     intents,
@@ -114,7 +118,7 @@ export async function createTaskHost(
     ledger,
     tasks,
     intents,
-    dispatch,
+    taskService,
     workspace,
     inFlight,
   );
@@ -127,9 +131,35 @@ export async function createTaskHost(
     activity,
     ledger,
     stream: new ConversationStream(ledger),
-    request(method: string, path: string, contentType?: string, body?: string) {
+    request(
+      method: string,
+      path: string,
+      contentType?: string,
+      body?: string,
+      signal?: AbortSignal,
+    ) {
       if (shutdown.signal.aborted) {
         return Promise.resolve(json(503, { code: HostErrorCode.HOST_CLOSING }));
+      }
+      if (isSpeechRoute(method, path)) {
+        const combinedSignal = signal
+          ? AbortSignal.any([shutdown.signal, signal])
+          : shutdown.signal;
+        const speechRequest = speechRoutes(
+          speechProvider,
+          method,
+          path,
+          contentType,
+          body,
+          combinedSignal,
+        ).then(
+          (response) =>
+            response ?? json(404, { code: HostErrorCode.ROUTE_NOT_FOUND }),
+          () => json(500, { code: HostErrorCode.HOST_ERROR }),
+        );
+        inFlight.add(speechRequest);
+        void speechRequest.then(() => inFlight.delete(speechRequest));
+        return speechRequest;
       }
       if (
         path === '/api/conversations' ||
@@ -212,7 +242,8 @@ export async function createTaskHost(
       if (draftId) {
         activeDrafts.add(draftId);
       }
-      const request = dispatch(method, path, contentType, body)
+      const request = taskService
+        .dispatch(method, path, contentType, body)
         .then((response) => {
           if (action === 'review' && taskId && response.status === 200) {
             ledger.refreshBinding(taskId);
@@ -252,6 +283,7 @@ export async function createTaskHost(
     async close() {
       shutdown.abort();
       await Promise.allSettled(inFlight);
+      await speechProvider.dispose().catch(() => {});
       intents.close();
       tasks.close();
       activity.close();

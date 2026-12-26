@@ -1,5 +1,14 @@
-import { streamMessageSchema } from './conversations/desktop-stream.js';
+import {
+  DesktopStreamCommandType,
+  streamMessageSchema,
+} from './conversations/desktop-stream.js';
+import { DesktopIpcChannel } from './conversations/contract.js';
 import { isConversationRoute } from './conversations/desktop-routes.js';
+import {
+  isSpeechRoute,
+  isSpeechTranscribeRoute,
+  SPEECH_MAX_AUDIO_BYTES,
+} from './speech/speech-contract.js';
 import { resolveWorkspace } from './workspace.js';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -7,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import {
   app,
   BrowserWindow,
+  desktopCapturer,
   dialog,
   ipcMain,
   protocol,
@@ -25,8 +35,8 @@ import { startDesktopHost } from './desktop-host-client.js';
 import { HOST_REQUEST_BODY_LIMIT } from './ui-contract.js';
 
 const SCHEME = 'agent-ui';
-const CHANNEL = 'agent:task-request';
-const SELECT_WORKSPACE = 'agent:select-workspace';
+const CHANNEL = DesktopIpcChannel.TASK_REQUEST;
+const SELECT_WORKSPACE = DesktopIpcChannel.SELECT_WORKSPACE;
 const assetPath = /^\/assets\/[a-zA-Z0-9_-]+\.(?:js|css)$/u;
 const taskReadPath =
   /^\/tasks\/[a-z0-9][a-z0-9-]{0,79}(?:\/(?:diff|files|validation\/[a-z0-9-]{1,128}|history(?:\/[a-z0-9][a-z0-9-]{0,79}\/diff)?))?$/u;
@@ -88,7 +98,7 @@ async function launch() {
     event.preventDefault();
     shuttingDown = true;
     ipcMain.removeHandler(CHANNEL);
-    ipcMain.removeHandler('agent:stream');
+    ipcMain.removeHandler(DesktopIpcChannel.STREAM);
     ipcMain.removeHandler(SELECT_WORKSPACE);
     void host.close().then(
       () => app.exit(0),
@@ -96,10 +106,39 @@ async function launch() {
     );
   });
   try {
+    const allowedOrigin = new URL(page).origin;
     session.defaultSession.setPermissionRequestHandler(
-      (_contents, _permission, decide) => decide(false),
+      (_contents, permission, decide, details) => {
+        const origin = details.requestingUrl
+          ? new URL(details.requestingUrl).origin
+          : '';
+        decide(permission === 'media' && origin === allowedOrigin);
+      },
     );
-    session.defaultSession.setPermissionCheckHandler(() => false);
+    session.defaultSession.setPermissionCheckHandler(
+      (_contents, permission, requestingOrigin) =>
+        permission === 'media' && requestingOrigin === allowedOrigin,
+    );
+    session.defaultSession.setDisplayMediaRequestHandler(
+      (request, callback) => {
+        const origin = request.securityOrigin;
+        if (origin !== allowedOrigin || !request.audioRequested) {
+          callback(null);
+          return;
+        }
+        void desktopCapturer
+          .getSources({ types: ['screen'] })
+          .then((sources) => {
+            const primary = sources[0];
+            if (!primary) {
+              callback(null);
+              return;
+            }
+            callback({ video: primary, audio: 'loopback' });
+          })
+          .catch(() => callback(null));
+      },
+    );
     protocol.handle(SCHEME, serveAsset);
 
     const window = new BrowserWindow({
@@ -138,31 +177,44 @@ async function launch() {
       }
     }
     const subscriptions = new Set<string>();
-    let restarted=false;
-    async function restartHost(){
-      if(shuttingDown||restarted)return;
-      restarted=true;
-      try{
-        host=await startDesktopHost(join(data,'host.db'),workspace);
-        if(!window.webContents.isDestroyed())await window.webContents.reload();
-      }catch{
-        if(!window.webContents.isDestroyed())window.webContents.send('agent:host-offline');
+    let restarted = false;
+    async function restartHost() {
+      if (shuttingDown || restarted) {
+        return;
+      }
+      restarted = true;
+      try {
+        host = await startDesktopHost(join(data, 'host.db'), workspace);
+        if (!window.webContents.isDestroyed()) {
+          await window.webContents.reload();
+        }
+      } catch {
+        if (!window.webContents.isDestroyed()) {
+          window.webContents.send(DesktopIpcChannel.HOST_OFFLINE);
+        }
       }
     }
     void host.exited.then(restartHost);
     const clearSubscriptions = () => {
       for (const subscriptionId of subscriptions) {
-        try{host.stream({ type: 'unsubscribe', subscriptionId });}catch{ /* Host already exited */ }
+        try {
+          host.stream({
+            type: DesktopStreamCommandType.UNSUBSCRIBE,
+            subscriptionId,
+          });
+        } catch {
+          /* Host already exited */
+        }
       }
       subscriptions.clear();
     };
     window.webContents.on('did-start-navigation', clearSubscriptions);
     window.webContents.on('destroyed', clearSubscriptions);
-    ipcMain.handle('agent:stream', (event, raw: unknown) => {
+    ipcMain.handle(DesktopIpcChannel.STREAM, (event, raw: unknown) => {
       validateSender(event);
       const message = streamMessageSchema.parse(raw);
       const { subscriptionId } = message;
-      if (message.type === 'subscribe') {
+      if (message.type === DesktopStreamCommandType.SUBSCRIBE) {
         if (subscriptions.size >= 8 || subscriptions.has(subscriptionId)) {
           throw new Error('Invalid subscription');
         }
@@ -178,10 +230,14 @@ async function launch() {
           if (!frame) {
             subscriptions.delete(subscriptionId);
           }
-          window.webContents.send('agent:stream-frame', subscriptionId, frame);
+          window.webContents.send(
+            DesktopIpcChannel.STREAM_FRAME,
+            subscriptionId,
+            frame,
+          );
         });
       } else if (subscriptions.has(subscriptionId)) {
-        if (message.type === 'unsubscribe') {
+        if (message.type === DesktopStreamCommandType.UNSUBSCRIBE) {
           subscriptions.delete(subscriptionId);
         }
         host.stream(message);
@@ -235,6 +291,12 @@ async function launch() {
       CHANNEL,
       async (event, path: unknown, method: unknown, body: unknown) => {
         validateSender(event);
+        const postBodyLimit =
+          typeof path === 'string' &&
+          method === 'POST' &&
+          isSpeechTranscribeRoute(method, path)
+            ? SPEECH_MAX_AUDIO_BYTES
+            : HOST_REQUEST_BODY_LIMIT;
         if (
           typeof path !== 'string' ||
           (method !== 'GET' && method !== 'POST') ||
@@ -248,6 +310,7 @@ async function launch() {
                 path !== '/activity' &&
                 path !== '/models' &&
                 path !== '/workspace/files' &&
+                !isSpeechRoute(method, path) &&
                 !isConversationRoute(method, path) &&
                 !taskReadPath.test(path)))) ||
           (method === 'POST' &&
@@ -258,10 +321,11 @@ async function launch() {
               ) &&
               path !== '/activity/cancel' &&
               path !== '/workspace/preview' &&
+              !isSpeechRoute(method, path) &&
               !isConversationRoute(method, path) &&
               !taskWritePath.test(path)) ||
               typeof body !== 'string' ||
-              Buffer.byteLength(body, 'utf8') > HOST_REQUEST_BODY_LIMIT))
+              Buffer.byteLength(body, 'utf8') > postBodyLimit))
         ) {
           throw new Error('IPC request rejected.');
         }

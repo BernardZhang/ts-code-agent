@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  isSpeechTranscribeRoute,
+  SPEECH_MAX_AUDIO_BYTES,
+} from './speech/speech-contract.js';
 import { HOST_REQUEST_BODY_LIMIT, HostErrorCode } from './ui-contract.js';
 
 export interface DesktopHostPort {
@@ -93,21 +97,22 @@ export function createDesktopHostMessageHandler(
     }
 
     const message = parsed.data;
-    if (
-      message.type === 'request' &&
-      message.body !== undefined &&
-      Buffer.byteLength(message.body, 'utf8') > HOST_REQUEST_BODY_LIMIT
-    ) {
-      deps.port.postMessage({
-        type: 'result',
-        id: message.id,
-        status: 413,
-        body: JSON.stringify({
-          code: HostErrorCode.INVALID_TASK,
-          detail: `Request body exceeds ${HOST_REQUEST_BODY_LIMIT} UTF-8 bytes.`,
-        }),
-      });
-      return;
+    if (message.type === 'request' && message.body !== undefined) {
+      const limit = isSpeechTranscribeRoute(message.method, message.path)
+        ? SPEECH_MAX_AUDIO_BYTES
+        : HOST_REQUEST_BODY_LIMIT;
+      if (Buffer.byteLength(message.body, 'utf8') > limit) {
+        deps.port.postMessage({
+          type: 'result',
+          id: message.id,
+          status: 413,
+          body: JSON.stringify({
+            code: HostErrorCode.INVALID_TASK,
+            detail: `Request body exceeds ${limit} UTF-8 bytes.`,
+          }),
+        });
+        return;
+      }
     }
 
     try {

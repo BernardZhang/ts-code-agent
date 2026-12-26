@@ -13,6 +13,11 @@ import {
 import { createTaskHost } from './task-host.js';
 import type { RunTask } from './run-task.js';
 import type { CandidateVerifier } from './isolated-validation.js';
+import {
+  isSpeechTranscribeRoute,
+  SPEECH_MAX_AUDIO_BYTES,
+} from './speech/speech-contract.js';
+import type { SpeechProvider } from './speech/speech-provider.js';
 import { HOST_REQUEST_BODY_LIMIT, HostErrorCode } from './ui-contract.js';
 
 const LOOPBACK = '127.0.0.1';
@@ -30,14 +35,17 @@ function json(res: ServerResponse, status: number, data: unknown): void {
   res.end(JSON.stringify(data));
 }
 
-async function readBody(req: IncomingMessage): Promise<string | undefined> {
+async function readBody(
+  req: IncomingMessage,
+  limit = HOST_REQUEST_BODY_LIMIT,
+): Promise<string | undefined> {
   const chunks: Buffer[] = [];
   let received = 0;
   for await (const chunk of req.iterator({
     destroyOnReturn: false,
   }) as AsyncIterable<Buffer>) {
     received += chunk.length;
-    if (received > HOST_REQUEST_BODY_LIMIT) {
+    if (received > limit) {
       return undefined;
     }
     chunks.push(chunk);
@@ -54,6 +62,7 @@ export async function startAgentHost(
   publishLocalLogin?: (url: string) => void,
   workspace?: () => ResolvedWorkspace | WorkspaceAccessError | undefined,
   readModelCatalog?: ReadModelCatalog,
+  speechProvider?: SpeechProvider,
 ): Promise<{
   origin: string;
   bootstrapToken: string;
@@ -66,6 +75,11 @@ export async function startAgentHost(
     canRunTask,
     workspace,
     readModelCatalog,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    speechProvider,
   );
 
   const bootstrapToken = randomBytes(32).toString('hex');
@@ -277,13 +291,36 @@ export async function startAgentHost(
       return;
     }
 
-    const body = req.method === 'POST' ? await readBody(req) : undefined;
-    const result = await host.request(
+    const isSpeechTranscribe = isSpeechTranscribeRoute(
       req.method ?? '',
-      req.url ?? '',
-      req.headers['content-type']?.split(';')[0],
-      body,
+      pathname,
     );
+    if (isSpeechTranscribe) {
+      req.setTimeout(0);
+    }
+    const bodyLimit = isSpeechTranscribe
+      ? SPEECH_MAX_AUDIO_BYTES
+      : HOST_REQUEST_BODY_LIMIT;
+    const body =
+      req.method === 'POST' ? await readBody(req, bodyLimit) : undefined;
+    const requestAbort = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) {
+        requestAbort.abort();
+      }
+    };
+    res.once('close', onClose);
+    const result = await host
+      .request(
+        req.method ?? '',
+        req.url ?? '',
+        req.headers['content-type']?.split(';')[0],
+        body,
+        requestAbort.signal,
+      )
+      .finally(() => {
+        res.off('close', onClose);
+      });
     if (!res.destroyed) {
       res.writeHead(result.status, { 'Content-Type': result.contentType });
       res.end(result.body);
