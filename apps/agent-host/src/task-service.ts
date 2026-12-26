@@ -1,3 +1,7 @@
+import {
+  referenceQuerySchema,
+  type Conversation,
+} from './conversations/contract.js';
 import { captureDirectoryTree } from './directory-snapshot.js';
 import { TaskTurnKind, type TaskTurn } from './ui-contract.js';
 import { diagnoseCandidateFailure } from './candidate-diagnostics.js';
@@ -89,7 +93,7 @@ import {
   type RegisteredTask,
 } from './task-state.js';
 
-const TASK_PATH =
+export const TASK_PATH =
   /^\/api\/tasks\/([a-z0-9][a-z0-9-]{0,79})(?:\/(diff|files|approve|review|verify|revise|history|resume-delivery|withdraw-delivery|direct))?$/u;
 const HISTORICAL_DIFF =
   /^\/api\/tasks\/([a-z0-9][a-z0-9-]{0,79})\/history\/([a-z0-9][a-z0-9-]{0,79})\/diff$/u;
@@ -151,6 +155,30 @@ const replyContextSchema = z
     reply: z.string().min(1).max(TASK_REPLY_CONTEXT_LIMIT),
   })
   .optional();
+
+export interface TaskExecutionOptions {
+  signal: AbortSignal;
+  conversation: Conversation;
+  session: Parameters<RunTask>[9];
+  observer?: Parameters<RunTask>[10];
+  bind: (taskId: string) => void;
+}
+
+export interface TaskService {
+  dispatch(
+    method: string,
+    path: string,
+    contentType: string | undefined,
+    body: string | undefined,
+    options?: TaskExecutionOptions,
+  ): Promise<TaskHostResponse>;
+  postCommand<T>(
+    path: string,
+    payload: Record<string, unknown>,
+    options: TaskExecutionOptions,
+    schema: z.ZodType<T>,
+  ): Promise<{ status: number; data: T; rawBody: string }>;
+}
 
 export interface TaskHostResponse {
   status: number;
@@ -419,23 +447,14 @@ export function createTaskService({
     return { id, name, workspace: { path, mode } };
   }
 
-  return async function dispatch(
+  async function dispatch(
     method: string,
     path: string,
     contentType: string | undefined,
     body: string | undefined,
-    options?: {
-      signal: AbortSignal;
-      conversation: import('./conversations/contract.js').Conversation;
-      session: Parameters<RunTask>[9];
-      observer?: Parameters<RunTask>[10];
-      bind: (taskId: string) => void;
-    },
+    options?: TaskExecutionOptions,
   ): Promise<TaskHostResponse> {
     if (method === 'POST' && path === '/api/conversation-references') {
-      const { referenceQuerySchema } = await import(
-        './conversations/contract.js'
-      );
       const input = parseBody(body, referenceQuerySchema);
       if (!input || contentType !== 'application/json') {
         return json(400, { code: HostErrorCode.INVALID_TASK });
@@ -494,10 +513,17 @@ export function createTaskService({
         nextCursor: filtered.length > 50 ? filtered[49] : null,
       });
     }
-    const evidence=method==='GET'?/^\/api\/tasks\/([a-z0-9-]{1,80})\/validation\/([a-z0-9-]{1,128})$/u.exec(path):null;
-    if(evidence){
-      const report=tasks.validationOutput(evidence[1]!,evidence[2]!);
-      return report?json(200,report):json(404,{code:HostErrorCode.ROUTE_NOT_FOUND});
+    const evidence =
+      method === 'GET'
+        ? /^\/api\/tasks\/([a-z0-9-]{1,80})\/validation\/([a-z0-9-]{1,128})$/u.exec(
+            path,
+          )
+        : null;
+    if (evidence) {
+      const report = tasks.validationOutput(evidence[1]!, evidence[2]!);
+      return report
+        ? json(200, report)
+        : json(404, { code: HostErrorCode.ROUTE_NOT_FOUND });
     }
     if (method === 'GET' && path === '/api/models' && readModelCatalog) {
       try {
@@ -1466,11 +1492,17 @@ export function createTaskService({
         activity.finish(id, completed, failureDetail);
       }
     }
-    const modeRecord=tasks.getTaskExecutionMode(taskId);
-    const taskMode=modeRecord.executionMode;
-    if(method==='POST'&&project&&modeRecord.workspaceIdentity&&
-      (modeRecord.workspaceIdentity!==project.workspace.identity||modeRecord.projectConfigRevision!==tasks.getProjectExecutionConfig(project.id).configRevision)){
-      return json(409,{code:HostErrorCode.STALE_REVISION});
+    const modeRecord = tasks.getTaskExecutionMode(taskId);
+    const taskMode = modeRecord.executionMode;
+    if (
+      method === 'POST' &&
+      project &&
+      modeRecord.workspaceIdentity &&
+      (modeRecord.workspaceIdentity !== project.workspace.identity ||
+        modeRecord.projectConfigRevision !==
+          tasks.getProjectExecutionConfig(project.id).configRevision)
+    ) {
+      return json(409, { code: HostErrorCode.STALE_REVISION });
     }
     if (
       method === 'POST' &&
@@ -1967,5 +1999,28 @@ export function createTaskService({
       }
     }
     return json(404, { code: HostErrorCode.ROUTE_NOT_FOUND });
-  };
+  }
+
+  return {
+    dispatch,
+    async postCommand<T>(
+      path: string,
+      payload: Record<string, unknown>,
+      options: TaskExecutionOptions,
+      schema: z.ZodType<T>,
+    ) {
+      const response = await dispatch(
+        'POST',
+        path,
+        'application/json',
+        JSON.stringify(payload),
+        options,
+      );
+      return {
+        status: response.status,
+        data: schema.parse(JSON.parse(response.body)),
+        rawBody: response.body,
+      };
+    },
+  } satisfies TaskService;
 }

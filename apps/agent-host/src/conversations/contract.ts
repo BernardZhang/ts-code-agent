@@ -663,3 +663,25 @@ export const conversationFailureSchema = z.strictObject({
 });
 
 export type ConversationFailure = z.infer<typeof conversationFailureSchema>;
+
+export enum DesktopIpcChannel {
+  TASK_REQUEST = 'agent:task-request',
+  SELECT_WORKSPACE = 'agent:select-workspace',
+  STREAM = 'agent:stream',
+  STREAM_FRAME = 'agent:stream-frame',
+  HOST_OFFLINE = 'agent:host-offline',
+}
+
+export enum DesktopStreamCommandType {
+  SUBSCRIBE = 'subscribe',
+  UNSUBSCRIBE = 'unsubscribe',
+  ACK = 'ack',
+}
+
+export const streamCursorSchema = z.strictObject({
+  conversationId: uuidSchema,
+  streamId: uuidSchema,
+  afterSeq: seqSchema,
+});
+
+export type StreamCursor = z.infer<typeof streamCursorSchema>;

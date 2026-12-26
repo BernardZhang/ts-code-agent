@@ -1,22 +1,27 @@
 import { z } from 'zod';
-import { FrameKind, type ConversationFrame } from './contract.js';
+import {
+  DesktopStreamCommandType,
+  FrameKind,
+  streamCursorSchema,
+  type ConversationFrame,
+  type StreamCursor,
+} from './contract.js';
 import type { ConversationStream } from './conversation-stream.js';
 
-export const streamCursorSchema = z.strictObject({
-  conversationId: z.uuid(),
-  streamId: z.uuid(),
-  afterSeq: z.number().int().nonnegative(),
-});
-export type StreamCursor = z.infer<typeof streamCursorSchema>;
+export { DesktopStreamCommandType, streamCursorSchema, type StreamCursor };
+
 export const streamMessageSchema = z.discriminatedUnion('type', [
   z.strictObject({
-    type: z.literal('subscribe'),
+    type: z.literal(DesktopStreamCommandType.SUBSCRIBE),
     subscriptionId: z.uuid(),
     cursor: streamCursorSchema.nullable(),
   }),
-  z.strictObject({ type: z.literal('unsubscribe'), subscriptionId: z.uuid() }),
   z.strictObject({
-    type: z.literal('ack'),
+    type: z.literal(DesktopStreamCommandType.UNSUBSCRIBE),
+    subscriptionId: z.uuid(),
+  }),
+  z.strictObject({
+    type: z.literal(DesktopStreamCommandType.ACK),
     subscriptionId: z.uuid(),
     seq: z.number().int().nonnegative(),
   }),
@@ -41,11 +46,11 @@ export function createDesktopStreamHandler(
       return false;
     }
     const { subscriptionId } = parsed.data;
-    if (parsed.data.type === 'unsubscribe') {
+    if (parsed.data.type === DesktopStreamCommandType.UNSUBSCRIBE) {
       remove(subscriptionId);
       return true;
     }
-    if (parsed.data.type === 'ack') {
+    if (parsed.data.type === DesktopStreamCommandType.ACK) {
       const sub = subscriptions.get(subscriptionId);
       if (sub) {
         const seq = parsed.data.seq;

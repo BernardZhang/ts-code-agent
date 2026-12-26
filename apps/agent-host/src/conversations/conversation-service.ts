@@ -18,7 +18,7 @@ import {
 import { validateRoot } from '../directory-path.js';
 import { WorkspaceAccessError, type ResolvedWorkspace } from '../workspace.js';
 import type { TaskStateStore } from '../task-state.js';
-import { json, type createTaskService } from '../task-service.js';
+import { json, type TaskService } from '../task-service.js';
 import type { ConversationLedger } from './conversation-ledger.js';
 import {
   ActionKind,
@@ -56,7 +56,7 @@ export function createConversationService(
   ledger: ConversationLedger,
   tasks: TaskStateStore,
   intents: import('../delivery-intents.js').DeliveryIntentStore,
-  dispatch: ReturnType<typeof createTaskService>,
+  taskService: TaskService,
   workspace:
     | (() => ResolvedWorkspace | WorkspaceAccessError | undefined)
     | undefined,
@@ -272,11 +272,9 @@ export function createConversationService(
     let status = TurnStatus.FAILED;
     let binding = previous;
     try {
-      const result = await dispatch(
-        'POST',
+      const { status: responseStatus, data } = await taskService.postCommand(
         previous ? '/api/tasks/' + previous.taskId + '/revise' : '/api/tasks',
-        'application/json',
-        JSON.stringify(body),
+        body,
         {
           observer: {
             onEvent: observer.onEvent,
@@ -290,9 +288,9 @@ export function createConversationService(
             ? { initialGoal: history[0]!.text, turns: history }
             : undefined,
         },
+        resultSchema,
       );
-      const data = resultSchema.parse(JSON.parse(result.body));
-      if (result.status === 200 && data.reply) {
+      if (responseStatus === 200 && data.reply) {
         items.push({
           itemId: randomUUID(),
           ordinal: 2,
@@ -309,7 +307,7 @@ export function createConversationService(
           },
         });
         status = TurnStatus.COMPLETED;
-      } else if (result.status === 201 && data.taskId) {
+      } else if (responseStatus === 201 && data.taskId) {
         const task = tasks.read(data.taskId);
         binding = {
           taskId: data.taskId,
@@ -564,19 +562,18 @@ export function createConversationService(
       let status = TurnStatus.FAILED;
       let binding = input.expected;
       try {
-        const response = await dispatch(
-          'POST',
+        const response = await taskService.postCommand(
           command.path,
-          'application/json',
-          JSON.stringify(command.body),
+          command.body,
           {
             conversation,
             signal: controller.signal,
             session: undefined,
             bind: () => {},
           },
+          resultSchema,
         );
-        const data = resultSchema.parse(JSON.parse(response.body));
+        const { data } = response;
         const task = tasks.read(taskId);
         binding = {
           taskId,
@@ -606,7 +603,7 @@ export function createConversationService(
               writtenPaths: z.array(z.string()),
               conflictPath: z.string().nullable(),
             })
-            .safeParse(JSON.parse(response.body));
+            .safeParse(JSON.parse(response.rawBody));
           if (result.success) {
             items.push({
               itemId: randomUUID(),
