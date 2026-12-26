@@ -149,6 +149,10 @@ pnpm start session --workspace . --no-stream
 
 当前状态：核心机制学习与实现完成，验收收尾待补。2026-11-03已有273项离线测试通过；真实仓库三轮带工具记录/延迟测量和关键组合测试待补，生命周期事件由#26承接。#45/#46未关闭，提交/PR不代表整体验收完成，交付状态以对应Git记录为准。详情见[会话验收记录](docs/learning/session-cli.md)。
 
+### 本地 MCP 工具
+
+默认关闭。使用 `pnpm start session --mcp-config /绝对路径/mcp.json` 启用受信任的只读工具，工作台使用启动环境变量 `AGENT_MCP_CONFIG`。配置格式、本地版本查询示例和权限边界见 [MCP 使用说明](docs/learning/mcp-guide.md#5-如何在项目中使用-mcp)。
+
 ### 跨会话长期记忆（Issue #17）
 
 启动已安装 pgvector 扩展的 PostgreSQL，设置 `AGENT_DATABASE_URL`，并准备

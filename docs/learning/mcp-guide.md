@@ -97,6 +97,7 @@ LLM 通过模型 Provider 接收工具描述，产生普通 Function Calling 消
 | 现有模块                                                               | 做了什么                                                                     |
 | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | [`client.ts`](../../packages/adapters/src/mcp/client.ts)               | 封装官方 SDK，stdio 连接、分页发现、工具调用、读取资源、获取提示、取消与关闭 |
+| [`tools.ts`](../../packages/adapters/src/mcp/tools.ts)                 | 从受信任配置启动子进程，把授权工具的 JSON Schema 转成可执行的 ToolDefinition |
 | [`demo-contract.ts`](../../packages/adapters/src/mcp/demo-contract.ts) | Client 和 Server 共用示例名称以及 Zod 输入校验                               |
 | [`demo-server.ts`](../../packages/adapters/src/mcp/demo-server.ts)     | 独立进程，暴露 `demo_version`、`demo://version`、`inspect_version`           |
 | [`demo-client.ts`](../../packages/adapters/src/mcp/demo-client.ts)     | 启动固定示例进程，将 `demo_version` 包装成 Core 的 `ToolDefinition`          |
@@ -115,62 +116,50 @@ async execute(input, { signal }) {
 
 [`ToolRegistry`](../../packages/core/src/tools/registry.ts) 将工具定义注册为可执行工具，其 `list()` 把描述提供给模型。 [`ToolExecutor`](../../packages/core/src/tools/executor.ts) 负责权限检查（调用方提供时）、参数校验、超时、取消，然后执行 `execute`。 [`AgentRunner`](../../packages/core/src/agent/runner.ts) 负责根据模型 ToolCall 调用执行器，并将结果序列化为 tool 消息。整条链路复用了既有 Runtime。
 
-需要特别区分两条当前路径。
+## 5. 如何在项目中使用 MCP
 
-- CLI `mcp-demo` 真的执行 `tools/list`，但发现结果只用于输出。注册的是事先写好的 `createMcpDemoTool(client)`，参数描述来自共享 Zod 定义。工具调用由 CLI 直接触发。
-- 测试通过 Fake Provider 产生 ToolCall，使 AgentRunner 自动执行已注册的 MCP 工具。真实 Server 执行工具并将结果反馈给下一轮模型请求。常用 `session`、`repo-demo`、Agent Host 等入口目前尚未装配通用 MCP Client。
-
-## 5. 现有设计是否合理？
-
-**作为 Issue #7/#8 的学习实现，合理。作为通用 Code Agent 的第三方工具扩展机制，还缺少关键的 Host 集成。**
-
-| 设计                             | 判断           | 原因                                                                                             |
-| -------------------------------- | -------------- | ------------------------------------------------------------------------------------------------ |
-| MCP SDK 放在 Adapters            | 保留           | Core 保持通用，协议随 SDK 演进                                                                   |
-| 复用 ToolRegistry / ToolExecutor | 保留           | 本地工具与 MCP 工具共享运行时执行链路                                                            |
-| 本地 stdio + 固定 Server         | 保留为学习示例 | 足以验证真实协议、进程和三种 Server 能力                                                         |
-| 固定注册 `demo_version`          | 当前主要局限   | 发现与注册脱节，换第三方 Server 仍需手写工具定义                                                 |
-| 直接返回 MCP 结果或抛出通用错误  | 需增强         | `isError` 时丢失 Server 提供的具体错误内容，成功响应仍带原始协议结构，可能包含大体积或非文本内容 |
-| 连接所有权与关闭                 | Demo 合理      | `finally` 关闭、支持调用取消；长期会话还需要管理连接存活、能力变更和断连恢复                     |
-| 权限与信任                       | 通用接入前完善 | Demo 只启动固定进程；第三方 Server 需要独立配置、工具授权和进程信任策略                          |
-
-## 6. 推荐的模块设计
-
-沿用既有包结构。新增通用接入能力主要放在 Adapters，由 Host 统一装配；Core 继续通过已有 `ToolDefinition` 接口消费工具。
-
-```mermaid
-flowchart TD
-    H["CLI / Agent Host<br/>Server 配置、连接生命周期、授权"] --> A["Adapters/mcp<br/>连接与工具适配"]
-    A -->|调用| S1["GitHub MCP Server"]
-    A -->|调用| S2["文档 MCP Server"]
-    A -->|生成 ToolDefinition| R["Core / ToolRegistry"]
-    N["Code Agent / 本地工具"] --> R
-    RUN["Core / AgentRunner"] --> E["Core / ToolExecutor"]
-    E --> R
-    RUN <-->|Function Calling| L["ModelProvider / LLM"]
-```
-
-建议按以下顺序落地，均为设计建议。
-
-1. **定义 Server 配置与连接生命周期。** 每个配置有稳定 `id`、受信任的 command/args（stdio）或后续所需 HTTP endpoint。复用当前 Client 封装，由 CLI 或 Agent Host 在会话开始时建立连接，在会话关闭时回收。首次可只实现 stdio。
-2. **实现通用工具适配。** `listTools()` 返回 MCP Tool 后，按授权筛选，将它的 `inputSchema` 用作 `parameters`，在 Adapter 内编译 JSON Schema 校验器并适配现有 `ToolInputSchema.safeParse()`。为远程工具生成稳定、满足模型名称限制的本地别名，如 `mcp_github_get_issue`，保留 `serverId + 原始名称` 用于路由。执行闭包负责 `callTool()`。检查别名冲突、不支持的 Schema，以及失败后的工具注册一致性。
-3. **规范调用结果与授权。** 映射 MCP 的业务错误和协议失败，保留安全、有限的诊断内容，支持文本和结构化结果，显式处理暂不支持的内容类型。复用 `PermissionManager`、`ToolExecutor`、运行事件与预算，敏感操作需要 Host 的批准策略。Server 进程自身权限与网络访问需要另行控制，工具白名单无法约束已经启动的第三方进程。
-4. **接入常用入口。** 把授权后的工具与本地工具放入会话的 Registry，同一份工具目录提供给模型，与执行权限一致。若 Server 通知工具变更，在下一次运行之前更新目录；断开时显式反馈，避免盲目重试可能已发生的写入。Resources、Prompts 后续由 Host 按需显式获取并放入上下文，避免把全部内容或模板自动塞进每轮请求。
-
-第一步有真实意义的功能验收建议是准备一个未事先定义 schema 的只读测试工具，配置 Server 后自动完成发现、注册、模型调用与结果反馈，再覆盖多 Server 重名、非法参数、取消、断连、拒绝授权、大输出与服务退出。做到这些即可证明通用接入能力。
-
-## 7. 本次验证与学习路径
-
-在 Node.js `v26.12.1`、pnpm `10.34.7` 下重新执行：
+**普通会话和工作台默认关闭 MCP。** 在仓库根目录运行以下命令，生成指向本地示例 Server 的配置，启动 CLI 会话。
 
 ```bash
-pnpm exec vitest run packages/adapters/src/mcp
-pnpm exec tsx apps/cli/src/main.ts mcp-demo
+pnpm build
+mkdir -p .agent
+node --input-type=module <<'JS'
+import { writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+writeFileSync('.agent/mcp-demo.json', JSON.stringify({
+  servers: [{
+    id: 'demo',
+    command: process.execPath,
+    args: [resolve('packages/adapters/dist/mcp/demo-server.js')],
+    readOnlyTools: ['demo_version']
+  }]
+}, null, 2), { flag: 'wx' })
+JS
+pnpm start session --mcp-config "$PWD/.agent/mcp-demo.json" --trace
 ```
 
-- MCP 测试 4/4 通过。覆盖连接重建、初始化前进程退出、不合法初始化响应、Agent 调用、非法工具参数、读取 Resource/Prompt 与不存在资源的错误。
-- CLI 成功发现 `demo_version`，返回工具文本 `0.1.0`、资源正文和提示消息。使用现有构建产物，运行中出现 Node 的 `module.register()` 弃用提示。
-- 本次未重新运行真实 Ollama MCP 调用。项目早期真实模型实验见 [学习记录](runtime-to-code-workflow.md)，其中也记录了模型直接猜答案的失败用例。
-- 本次仅评审并形成设计建议，Issue #7/#8 当前仍为 Open。
+输入「请调用 mcp_demo_demo_version，使用 plain 格式查询版本」。查看终端的工具开始和结束事件，确认结果来自调用。预期版本是 `0.1.0`。也可用 `pnpm start mcp-demo` 直接查看三类能力，独立演示使用固定合约。
 
-建议阅读顺序是 `demo-server.ts` → `client.ts` → `demo-client.ts` → `client.test.ts` → `ToolExecutor` → `AgentRunner`。先理解外部能力如何被暴露、发现与调用，再理解通用 Agent Loop 如何消费这些能力。
+桌面和 Web 后端从启动环境读取 `AGENT_MCP_CONFIG`，例如 `AGENT_MCP_CONFIG="$PWD/.agent/mcp-demo.json" pnpm agent-ui:web`。配置对该进程处理的所有项目生效。每次任务创建独立连接，任务结束关闭。CLI 在会话内复用连接，退出时关闭。
+
+**只加载自己信任的配置和可执行文件。** 配置文件和 command 必须使用绝对路径。Server 在配置目录启动，继承宿主用户的系统权限。readOnlyTools 是操作者确认的只读工具名单，工具声明可写时拒绝加载。白名单限制 Agent 可调用的名称，无法限制进程本身的文件和网络访问。更换服务时填写原始工具名，参数定义来自 Server。
+
+## 6. 设计与运行边界
+
+- **发现和注册**。Adapters 分页获取目录，按名单筛选，用 Ajv 编译 JSON Schema。支持默认的 2020-12 和明确声明的 Draft 7。别名采用 `mcp_<服务 ID>_<工具名>`，不兼容字符替换为下划线。重名、缺失工具或不支持的 Schema 使整个装配失败。
+- **调用**。CLI 每轮使用独立的 runTools，计划轮同时注册 update_plan。工作台通过 CandidateTask.externalTools 注入工具。两端都使用同一份目录计算上下文预算和执行权限。Core 的 AgentRunner、ToolExecutor 复用原有流程。
+- **失败**。连接和发现各有 10 秒时限。收到目录变更通知时旧定义失效，CLI 下一轮重新发现。断连后重开会话或发起新任务，调用无自动重试。工具错误保留有限文本诊断，协议失败单独提示。
+- **结果**。优先使用结构化结果，否则拼接文本。超过 8192 个 UTF-16 代码单元时返回截断文本和 truncated 标记。纯非文本内容明确报错。资源和提示模板由示例显式获取。
+- **范围**。当前支持本地 stdio 和显式授权的只读工具。写操作需要独立的审批与副作用处理策略。
+
+## 7. 验证
+
+```bash
+pnpm build
+pnpm exec vitest run packages/adapters/src/mcp tests/integration/session-cli.test.ts apps/agent-host/src/task-host.test.ts
+pnpm start mcp-demo
+```
+
+[适配测试](../../packages/adapters/src/mcp/tools.test.ts) 使用真实子进程发布宿主未知的工具，验证同名路由、权限、参数、取消、断连、目录刷新和大输出。CLI 与工作台测试分别使用模拟 Ollama 和固定 Provider，验证模型收到工具描述和执行结果。
+
+真实模型验证使用 Node.js v26.12.1、pnpm 10.34.7、Ollama 0.40.25 和 qwen3:8b（500a1f067a9f）。以 8192 上下文、关闭思考、非流式和追踪模式运行 CLI。终端记录了 `mcp_demo_demo_version` 调用成功，最终回答 `0.1.0`。从启动到退出耗时约 5.8 秒。历史实验见[学习记录](runtime-to-code-workflow.md)。

@@ -244,11 +244,12 @@ export async function session(
         prepareTools: async (signal, planning) => {
           const runTools = new ToolRegistry();
           for (const tool of await connection.snapshot(signal)) {
-            if (registry.get(tool.name))
-              {throw new ModelError(
+            if (registry.get(tool.name)) {
+              throw new ModelError(
                 ModelErrorCode.VALIDATION,
                 'MCP 工具与本地工具重名',
-              );}
+              );
+            }
             runTools.register(tool);
           }
           const allTools = [

@@ -8,7 +8,7 @@ import {
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { CandidateProposalMissing } from '@ts-code-agent/code-agent';
 import { expect, it } from 'vitest';
@@ -19,6 +19,92 @@ import { HOST_REQUEST_BODY_LIMIT, HostErrorCode } from './ui-contract.js';
 import { VERIFY_CHECK } from './verify-task.js';
 
 const execFileAsync = promisify(execFile);
+
+it('provides configured MCP tools to the task model and returns the tool result in the conversation', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'agent-host-mcp-'));
+  const repo = join(dir, 'repo');
+  const config = join(dir, 'mcp.json');
+  const name = 'mcp_demo_demo_version';
+  try {
+    await execFileAsync('git', ['init', repo]);
+    await execFileAsync('git', [
+      '-C',
+      repo,
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'init',
+    ]);
+    await writeFile(
+      config,
+      JSON.stringify({
+        servers: [
+          {
+            id: 'demo',
+            command: process.execPath,
+            args: [resolve('packages/adapters/dist/mcp/demo-server.js')],
+            readOnlyTools: ['demo_version'],
+          },
+        ],
+      }),
+    );
+    const runner = configuredTaskRunner(
+      dir,
+      {
+        AGENT_UI_WORKSPACE: repo,
+        AGENT_MCP_CONFIG: config,
+      },
+      undefined,
+      {
+        provider: {
+          capabilities: { structuredOutput: false },
+          stream() {
+            throw new Error('unused');
+          },
+          async generate(request) {
+            expect(request.tools?.some((tool) => tool.name === name)).toBe(
+              true,
+            );
+            const result = request.messages.find(
+              (message) => message.role === EMessageRole.TOOL,
+            );
+            if (result) {
+              expect(JSON.parse(result.content)).toEqual({
+                success: true,
+                output: '0.1.0',
+              });
+              return { text: '0.1.0', usage: {} };
+            }
+            return {
+              text: '',
+              usage: {},
+              toolCalls: [{ name, arguments: { format: 'plain' } }],
+            };
+          },
+        },
+      },
+    );
+    const host = await createTaskHost(join(dir, 'host.db'), runner);
+    try {
+      const response = await host.request(
+        'POST',
+        '/api/tasks',
+        'application/json',
+        JSON.stringify({ goal: '查询版本' }),
+      );
+      expect(response.status).toBe(200);
+      expect(JSON.parse(response.body)).toMatchObject({ reply: '0.1.0' });
+    } finally {
+      await host.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 it('retains successful task inputs across restart and keeps old records readable', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'agent-task-conversation-'));

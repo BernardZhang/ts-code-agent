@@ -281,7 +281,9 @@ export class AgentSession {
         };
       }
       signal.throwIfAborted();
-      const prepared = await this.prepareTools?.(signal, Boolean(draft));
+      const prepared = this.prepareTools
+        ? await this.prepareTools(signal, Boolean(draft))
+        : undefined;
       signal.throwIfAborted();
       const planOptions = draft
         ? this.configurePlanRun(draft, prepared?.runTools)

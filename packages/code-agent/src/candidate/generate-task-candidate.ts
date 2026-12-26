@@ -369,7 +369,9 @@ export async function generateTaskCandidate(task: CandidateTask) {
     },
   });
 
-  for (const tool of task.externalTools ?? []) {registry.register(tool);}
+  for (const tool of task.externalTools ?? []) {
+    registry.register(tool);
+  }
   const tools = registry.list();
   const contextLength = task.contextLength ?? 8192;
   const contextManager = new ContextManager(

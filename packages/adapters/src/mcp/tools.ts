@@ -91,9 +91,9 @@ function adapt(
     ownProperties: true,
   };
   const validator =
-    dialect === 'https://json-schema.org/draft/2020-12/schema'
-      ? new Ajv2020(options)
-      : new Ajv(options);
+    dialect === 'http://json-schema.org/draft-07/schema#'
+      ? new Ajv(options)
+      : new Ajv2020(options);
   let validate: import('ajv').ValidateFunction<Record<string, unknown>>;
   try {
     validate = addFormats
@@ -124,9 +124,12 @@ function adapt(
     },
     async execute(input, { signal }) {
       signal.throwIfAborted();
-      if (client.closed) {throw new Error('MCP 连接已断开');}
-      if (client.revision !== revision)
-        {throw new Error('MCP 工具目录已变更，请在下一轮重新调用');}
+      if (client.closed) {
+        throw new Error('MCP 连接已断开');
+      }
+      if (client.revision !== revision) {
+        throw new Error('MCP 工具目录已变更，请在下一轮重新调用');
+      }
       let result;
       try {
         result = await client.callTool(tool.name, input, signal);
@@ -143,7 +146,17 @@ function adapt(
 
 async function discover(server: Server, client: Client, signal: AbortSignal) {
   const revision = client.revision;
-  const tools = await client.listTools(signal);
+  const timeout = AbortSignal.timeout(DISCOVERY_MS);
+  const tools = await client
+    .listTools(AbortSignal.any([signal, timeout]))
+    .catch((cause: unknown) => {
+      signal.throwIfAborted();
+      throw new ModelError(
+        timeout.aborted ? ModelErrorCode.TIMEOUT : ModelErrorCode.PROTOCOL,
+        'MCP 工具发现失败：' + server.id,
+        { cause },
+      );
+    });
   if (client.closed || revision !== client.revision) {
     throw new ModelError(
       ModelErrorCode.PROTOCOL,
@@ -166,11 +179,14 @@ async function discover(server: Server, client: Client, signal: AbortSignal) {
 export async function openMcpTools(path: string, signal: AbortSignal) {
   let servers: Server[];
   try {
-    if (!isAbsolute(path)) {throw new Error('需要绝对路径');}
+    if (!isAbsolute(path)) {
+      throw new Error('需要绝对路径');
+    }
     const config = await readFile(path, { encoding: 'utf8', signal });
     servers = configSchema.parse(JSON.parse(config)).servers;
-    if (new Set(servers.map((server) => server.id)).size !== servers.length)
-      {throw new Error('重复的 Server ID');}
+    if (new Set(servers.map((server) => server.id)).size !== servers.length) {
+      throw new Error('重复的 Server ID');
+    }
   } catch (cause) {
     signal.throwIfAborted();
     throw new ModelError(
@@ -189,52 +205,66 @@ export async function openMcpTools(path: string, signal: AbortSignal) {
     const results = await Promise.allSettled(
       connections.map(({ client }) => client.close()),
     );
-    if (results.some((result) => result.status === 'rejected'))
-      {throw new Error('MCP 连接关闭失败');}
+    if (results.some((result) => result.status === 'rejected')) {
+      throw new Error('MCP 连接关闭失败');
+    }
   };
   async function snapshot(signal: AbortSignal) {
     const tools = new Map<string, McpTool>();
     for (const connection of connections) {
       signal.throwIfAborted();
       const { server, client } = connection;
-      if (client.closed)
-        {throw new ModelError(
+      if (client.closed) {
+        throw new ModelError(
           ModelErrorCode.PROTOCOL,
           'MCP 连接已断开：' + server.id,
-        );}
-      if (client.revision !== connection.revision) {
-        connection.tools = await discover(
-          server,
-          client,
-          AbortSignal.any([signal, AbortSignal.timeout(DISCOVERY_MS)]),
         );
+      }
+      if (client.revision !== connection.revision) {
+        connection.tools = await discover(server, client, signal);
         connection.revision = client.revision;
       }
       for (const tool of connection.tools) {
-        if (tools.has(tool.name))
-          {throw new ModelError(
+        if (tools.has(tool.name)) {
+          throw new ModelError(
             ModelErrorCode.VALIDATION,
             'MCP 工具别名冲突：' + tool.name,
-          );}
+          );
+        }
         tools.set(tool.name, tool);
       }
+    }
+    signal.throwIfAborted();
+    if (
+      connections.some(
+        ({ client, revision }) => client.closed || client.revision !== revision,
+      )
+    ) {
+      throw new ModelError(
+        ModelErrorCode.PROTOCOL,
+        'MCP 目录在装配期间发生变化，请重新发起任务',
+      );
     }
     return [...tools.values()];
   }
   try {
     for (const server of servers) {
-      const timeout = AbortSignal.any([
-        signal,
-        AbortSignal.timeout(DISCOVERY_MS),
-      ]);
+      const timeout = AbortSignal.timeout(DISCOVERY_MS);
       const client = await connectMcpStdio(
         {
           command: server.command,
           ...(server.args ? { args: server.args } : {}),
           cwd: dirname(path),
         },
-        timeout,
-      );
+        AbortSignal.any([signal, timeout]),
+      ).catch((cause: unknown) => {
+        signal.throwIfAborted();
+        throw new ModelError(
+          timeout.aborted ? ModelErrorCode.TIMEOUT : ModelErrorCode.PROTOCOL,
+          'MCP 连接失败：' + server.id,
+          { cause },
+        );
+      });
       connections.push({ server, client, revision: -1, tools: [] });
     }
     const tools = await snapshot(signal);
@@ -242,9 +272,6 @@ export async function openMcpTools(path: string, signal: AbortSignal) {
   } catch (cause) {
     await close();
     signal.throwIfAborted();
-    if (cause instanceof ModelError) {throw cause;}
-    throw new ModelError(ModelErrorCode.PROTOCOL, 'MCP 连接或工具发现失败', {
-      cause,
-    });
+    throw cause;
   }
 }

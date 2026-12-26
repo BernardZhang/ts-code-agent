@@ -119,6 +119,10 @@ flowchart TB
 
 [SVG](diagrams/architecture-overview.svg) · [PNG](diagrams/architecture-overview.png) · [Mermaid 源文件](diagrams/architecture-overview.mmd)
 
+#### MCP 工具接入
+
+[Adapters/mcp](../packages/adapters/src/mcp/tools.ts) 管理 stdio 连接、授权目录及参数和结果转换。CLI 按会话持有连接，按轮次生成 runTools；Agent Host 按任务注入 externalTools。两者默认关闭，使用同一套 ToolRegistry、权限与预算机制。配置和生命周期见 [MCP 指南](learning/mcp-guide.md)。
+
 #### 一次 session 轮次
 
 图中按启用 `--trace` 的路径绘制；未启用时 `AgentSession` 直接调用 `AgentRunner`。追踪失败只提示，不改变任务结果。
