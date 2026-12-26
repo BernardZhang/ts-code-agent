@@ -11,37 +11,42 @@ import {
 import { userEvent } from '@testing-library/user-event';
 import { useRef } from 'react';
 import {
-  ActivityStatus,
-  CandidateCommandKind,
+  ApprovalMode,
+  ExecutionMode,
   HostErrorCode,
-  WorkspaceMode,
 } from '../../../src/ui-contract.js';
 import {
   createWorkbenchQueryClient,
   HostRequestError,
-  TaskCacheCoordinator,
 } from '../../api/index.js';
+import { createFakeHostClient } from '../../api/fake-host-client.js';
 import {
-  createDeferred,
-  createFakeActivityTransport,
-  createFakeHostClient,
-} from '../../api/fake-host-client.js';
-import {
-  createConversationStore,
+  createApprovalPolicyStore,
   createModelPreferenceStore,
-  createNavigationStore,
-  ScopeKind,
-  scopeKey,
 } from '../../stores/index.js';
-import { ActivityProvider } from '../activity/index.js';
 import { ModelSelector } from '../models/index.js';
-import { ConversationMap, ConversationPanel } from './index.js';
+import {
+  ApprovalModeSelector,
+  ComposerMenuItemId,
+  ComposerPlusMenu,
+  ConversationMap,
+} from './index.js';
+import {
+  ComposerMenuActionKind,
+  applyComposerMenuAction,
+} from './ComposerPlusMenu.js';
+import {
+  buildLogFrequencyBands,
+  computeBandEnergies,
+  quantizeEnergyLevel,
+  smoothAttackRelease,
+} from './use-audio-spectrum.js';
 
 afterEach(() => {
   cleanup();
 });
 
-describe('P7 Conversation and Models features', () => {
+describe('ConversationMap and ModelSelector features', () => {
   it('ModelSelector reconciles catalog, distinguishes missing models vs load error', async () => {
     const queryClient = createWorkbenchQueryClient();
     const modelStore = createModelPreferenceStore('stale-model');
@@ -88,135 +93,6 @@ describe('P7 Conversation and Models features', () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText(/模型列表加载失败/)).toBeTruthy();
-  });
-
-  it('handles 200 reply vs 201 candidate, draft promotion, streaming, cancel, and failure retry', async () => {
-    const user = userEvent.setup();
-    const queryClient = createWorkbenchQueryClient();
-    const taskCache = new TaskCacheCoordinator();
-    const navigationStore = createNavigationStore('draft-a');
-    const conversationStore = createConversationStore();
-    const modelStore = createModelPreferenceStore('qwen3:8b');
-    const transport = createFakeActivityTransport();
-    const fake = createFakeHostClient({
-      models: { models: ['qwen3:8b'], defaultModel: 'qwen3:8b' },
-    });
-
-    const deferredReply = createDeferred<{
-      kind: CandidateCommandKind.REPLY;
-      reply: string;
-    }>();
-    let callCount = 0;
-    fake.override('createTask', async (input) => {
-      callCount += 1;
-      if (callCount === 1) {
-        transport.emitSnapshot({
-          hostId: '00000000-0000-4000-8000-000000000001',
-          seq: 1,
-          active: [
-            {
-              id: '00000000-0000-4000-8000-000000000099',
-              label: '分析仓库',
-              status: ActivityStatus.RUNNING,
-              startedAt: 1,
-              ...(input.runRequestId ? { requestId: input.runRequestId } : {}),
-              reply: '流式回复片段',
-            },
-          ],
-          events: [],
-        });
-        return deferredReply.promise;
-      }
-      if (callCount === 2) {
-        throw new HostRequestError({
-          status: 500,
-          code: HostErrorCode.HOST_ERROR,
-          detail: '模型超时',
-        });
-      }
-      return {
-        kind: CandidateCommandKind.CANDIDATE,
-        taskId: 'task-created-1',
-        candidateId: 'cand-1',
-        revision: 1,
-      };
-    });
-
-    fake.setTask({
-      taskId: 'task-created-1',
-      goal: '创建候选',
-      parent: '0000000000000000000000000000000000000000',
-      workspace: { mode: WorkspaceMode.DIRECTORY, path: '/workspace' },
-      feedback: [],
-      snapshot: {
-        taskId: 'task-created-1',
-        goal: '创建候选',
-        revision: 1,
-        candidateId: 'cand-1',
-        reviewItems: [],
-        reviews: [],
-        verification: null,
-        policy: null,
-        delivery: null,
-      } as never,
-      delivery: null,
-      currentPolicyId: null,
-    });
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ActivityProvider
-          transport={transport.transport}
-          client={fake.client}
-          queryClient={queryClient}
-          taskCache={taskCache}
-        >
-          <ConversationPanel
-            client={fake.client}
-            taskCache={taskCache}
-            navigationStore={navigationStore}
-            conversationStore={conversationStore}
-            modelStore={modelStore}
-            canStart
-          />
-        </ActivityProvider>
-      </QueryClientProvider>,
-    );
-
-    const input = screen.getByLabelText('任务输入');
-    await user.type(input, '介绍一下目录');
-    await user.click(screen.getByRole('button', { name: '发送' }));
-
-    expect(await screen.findByText('流式回复片段')).toBeTruthy();
-
-    deferredReply.resolve({
-      kind: CandidateCommandKind.REPLY,
-      reply: '这是纯文本回答',
-    });
-
-    expect(await screen.findByText('这是纯文本回答')).toBeTruthy();
-    expect(navigationStore.getState().location.kind).toBe(ScopeKind.DRAFT);
-
-    await user.type(input, '创建候选');
-    await user.click(screen.getByRole('button', { name: '发送' }));
-
-    expect(await screen.findByRole('alert')).toBeTruthy();
-    expect((input as HTMLTextAreaElement).value).toBe('创建候选');
-
-    await user.click(screen.getByRole('button', { name: '发送' }));
-    await waitFor(() => {
-      expect(navigationStore.getState().location).toEqual({
-        kind: ScopeKind.TASK,
-        projectId: null,
-        taskId: 'task-created-1',
-      });
-    });
-
-    expect(
-      conversationStore.getState().byScope[
-        scopeKey({ kind: ScopeKind.DRAFT, projectId: null, draftId: 'draft-a' })
-      ],
-    ).toBeUndefined();
   });
 
   it('ConversationMap separates content rebuild from pure scroll without rescanning DOM on scroll', async () => {
@@ -285,132 +161,138 @@ describe('P7 Conversation and Models features', () => {
     expect(
       await screen.findByRole('button', { name: /追加的流式内容/ }),
     ).toBeTruthy();
+
+    const firstTickBtn = screen.getByRole('button', { name: /第一轮问题/ });
+    const secondTickBtn = screen.getByRole('button', { name: /第二轮问题/ });
+    // Default state: uniform short bars (w-2.5)
+    expect(firstTickBtn.querySelector('span')?.className).toContain('w-2.5');
+    expect(secondTickBtn.querySelector('span')?.className).toContain('w-2.5');
+
+    const nav = screen.getByRole('navigation', { name: '对话内容导航' });
+    expect(screen.queryByRole('region', { name: '对话导航预览' })).toBeNull();
+    fireEvent.mouseEnter(nav);
+    const preview = screen.getByRole('region', { name: '对话导航预览' });
+    expect(preview.textContent).toContain('第二轮问题');
+    expect(preview.textContent).toContain('追加的流式内容');
+
+    fireEvent.mouseEnter(firstTickBtn);
+    // Hover state: stepped wave lengths (hovered = w-6, neighbor = w-4)
+    expect(firstTickBtn.querySelector('span')?.className).toContain('w-6');
+    expect(secondTickBtn.querySelector('span')?.className).toContain('w-4');
+    expect(preview.textContent).toContain('第一轮问题');
+    expect(preview.textContent).toContain('第一轮回复');
+
+    const bookmarkBtn = screen.getByRole('button', { name: '收藏此轮对话' });
+    fireEvent.click(bookmarkBtn);
+    expect(
+      screen.getByRole('button', { name: '取消收藏此轮对话' }),
+    ).toBeTruthy();
+
+    fireEvent.mouseLeave(nav);
+    expect(screen.queryByRole('region', { name: '对话导航预览' })).toBeNull();
   });
 
-  it('shows Stop button immediately after sending even before activity snapshot arrives', async () => {
+  it('computes log frequency bands, asymmetric attack/release smoothing, and 16-level quantization', () => {
+    const bands = buildLogFrequencyBands(7, 40, 5120);
+    expect(bands).toHaveLength(7);
+    expect(Math.round(bands[0]!.lowHz)).toBe(40);
+    expect(Math.round(bands[0]!.highHz)).toBe(80);
+    expect(Math.round(bands[6]!.highHz)).toBe(5120);
+
+    const bins = new Uint8Array(1024);
+    bins[2] = 255;
+    bins[3] = 255; // ~46.8–70.3 Hz (band 0)
+    const energies = computeBandEnergies(bins, 48000, 2048, bands);
+    expect(energies[0]!).toBeGreaterThan(0.5);
+    expect(energies[6]!).toBe(0);
+
+    const attacked = smoothAttackRelease(0, 1);
+    const released = smoothAttackRelease(1, 0);
+    expect(attacked).toBeCloseTo(0.65, 2);
+    expect(released).toBeCloseTo(0.88, 2);
+
+    expect(quantizeEnergyLevel(0)).toBe(0);
+    expect(quantizeEnergyLevel(1)).toBe(15);
+  });
+
+  it('ComposerPlusMenu opens menu and applies @, /goal, and /plan actions without inline styles', async () => {
     const user = userEvent.setup();
-    const queryClient = createWorkbenchQueryClient();
-    const taskCache = new TaskCacheCoordinator();
-    const navigationStore = createNavigationStore('draft-stop');
-    const conversationStore = createConversationStore();
-    const modelStore = createModelPreferenceStore('qwen3:8b');
-    const transport = createFakeActivityTransport();
-    const fake = createFakeHostClient({
-      models: { models: ['qwen3:8b'], defaultModel: 'qwen3:8b' },
-    });
-
-    const pending = createDeferred<{
-      kind: CandidateCommandKind.REPLY;
-      reply: string;
-    }>();
-    let capturedRequestId = '';
-    fake.override('createTask', async (input) => {
-      capturedRequestId = input.runRequestId ?? '';
-      return pending.promise;
-    });
-    fake.override('getActivity', async () => ({
-      hostId: '00000000-0000-4000-8000-000000000001',
-      seq: 1,
-      active: [
-        {
-          id: '00000000-0000-4000-8000-000000000088',
-          label: '生成中',
-          status: ActivityStatus.RUNNING,
-          startedAt: 1,
-          requestId: capturedRequestId,
-        },
-      ],
-      events: [],
-    }));
-    const cancelSpy = vi.fn().mockResolvedValue(undefined);
-    fake.override('cancelRun', cancelSpy);
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ActivityProvider
-          transport={transport.transport}
-          client={fake.client}
-          queryClient={queryClient}
-          taskCache={taskCache}
-        >
-          <ConversationPanel
-            client={fake.client}
-            taskCache={taskCache}
-            navigationStore={navigationStore}
-            conversationStore={conversationStore}
-            modelStore={modelStore}
-            canStart
-          />
-        </ActivityProvider>
-      </QueryClientProvider>,
+    const selectedIds: ComposerMenuItemId[] = [];
+    const { container } = render(
+      <ComposerPlusMenu
+        onSelect={(item) => {
+          selectedIds.push(item.id);
+        }}
+      />,
     );
 
-    await user.type(screen.getByLabelText('任务输入'), '长耗时任务');
-    await user.click(screen.getByRole('button', { name: '发送' }));
+    await user.click(screen.getByRole('button', { name: '添加文件及更多' }));
+    expect(screen.getByRole('menu', { name: '添加文件及更多' })).toBeTruthy();
+    expect(container.querySelectorAll('[style]')).toHaveLength(0);
 
-    const stopBtn = await screen.findByRole('button', { name: '停止' });
-    await user.click(stopBtn);
+    await user.click(screen.getByRole('menuitem', { name: /引用文件/ }));
+    expect(selectedIds).toEqual([ComposerMenuItemId.REFERENCE_FILE]);
 
-    await waitFor(() => {
-      expect(cancelSpy).toHaveBeenCalledWith(
-        '00000000-0000-4000-8000-000000000088',
-      );
-    });
+    await user.click(screen.getByRole('button', { name: '添加文件及更多' }));
+    await user.click(screen.getByRole('menuitem', { name: /目标/ }));
+    expect(selectedIds).toEqual([
+      ComposerMenuItemId.REFERENCE_FILE,
+      ComposerMenuItemId.GOAL,
+    ]);
+
+    expect(
+      applyComposerMenuAction('检查代码', {
+        kind: ComposerMenuActionKind.APPEND_TOKEN,
+        token: '@',
+      }),
+    ).toBe('检查代码 @');
+    expect(
+      applyComposerMenuAction('修复构建', {
+        kind: ComposerMenuActionKind.PREPEND_PREFIX,
+        token: '/plan ',
+      }),
+    ).toBe('/plan 修复构建');
   });
 
-  it('renders assistant candidate summary messages for task goal and revision feedback', () => {
-    const queryClient = createWorkbenchQueryClient();
-    const taskCache = new TaskCacheCoordinator();
-    const navigationStore = createNavigationStore('draft-x');
-    navigationStore.getState().openTask('task-cand-1', null);
-    const conversationStore = createConversationStore();
-    const modelStore = createModelPreferenceStore('qwen3:8b');
-    const transport = createFakeActivityTransport();
-    const fake = createFakeHostClient();
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ActivityProvider
-          transport={transport.transport}
-          client={fake.client}
-          queryClient={queryClient}
-          taskCache={taskCache}
-        >
-          <ConversationPanel
-            client={fake.client}
-            taskCache={taskCache}
-            navigationStore={navigationStore}
-            conversationStore={conversationStore}
-            modelStore={modelStore}
-            canStart
-            taskDetail={{
-              taskId: 'task-cand-1',
-              goal: '开发坦克大战',
-              parent: '0000000000000000000000000000000000000000',
-              workspace: { mode: WorkspaceMode.DIRECTORY, path: '/demos' },
-              feedback: [{ candidateId: 'cand-2', text: '加上计分板' }],
-              snapshot: {
-                taskId: 'task-cand-1',
-                candidateId: 'cand-2',
-                revision: 2,
-                tree: '1111111111111111111111111111111111111111',
-                reviewItemIds: ['index.html'],
-                reviewedItemIds: [],
-                policyId: 'p1',
-                requiredCheckIds: [],
-                verification: null,
-                unresolvedConflict: false,
-              } as never,
-              delivery: null,
-              currentPolicyId: null,
-            }}
-          />
-        </ActivityProvider>
-      </QueryClientProvider>,
+  it('ApprovalModeSelector switches modes, confirms FULL_ACCESS, configures custom rules, and shows boundary', async () => {
+    const user = userEvent.setup();
+    const store = createApprovalPolicyStore({ storage: null });
+    const { container } = render(
+      <ApprovalModeSelector
+        store={store}
+        executionMode={ExecutionMode.ISOLATED_REVIEW}
+      />,
     );
 
-    expect(screen.getByText('已生成初始候选。')).toBeTruthy();
-    expect(screen.getByText('已根据这条要求生成修订候选。')).toBeTruthy();
-    expect(screen.getAllByText(/审阅 0 \/ 1/).length).toBeGreaterThan(0);
+    await user.click(
+      screen.getByRole('button', { name: /审批权限：手动审批/ }),
+    );
+    expect(screen.getByText(/隔离审阅模式/)).toBeTruthy();
+    expect(container.querySelectorAll('[style]')).toHaveLength(0);
+
+    // Switching to FULL_ACCESS requires secondary confirmation.
+    await user.click(screen.getByRole('button', { name: /完全访问/ }));
+    expect(store.getState().mode).toBe(ApprovalMode.MANUAL);
+    await user.click(screen.getByRole('button', { name: '确认开启' }));
+    expect(store.getState().mode).toBe(ApprovalMode.FULL_ACCESS);
+
+    // Reopen and switch to CUSTOM to add a custom rule.
+    await user.click(
+      screen.getByRole('button', { name: /审批权限：完全访问/ }),
+    );
+    await user.click(screen.getByRole('button', { name: /自定义/ }));
+    expect(store.getState().mode).toBe(ApprovalMode.CUSTOM);
+
+    await user.type(screen.getByLabelText('自定义命令前缀'), 'pnpm build');
+    await user.click(screen.getByRole('button', { name: '添加自定义规则' }));
+    expect(
+      store
+        .getState()
+        .rules.some(
+          (rule) =>
+            Array.isArray(rule.pattern) &&
+            rule.pattern.join(' ') === 'pnpm build',
+        ),
+    ).toBe(true);
   });
 });

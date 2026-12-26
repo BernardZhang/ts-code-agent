@@ -1,13 +1,26 @@
 export {
+  ApprovalModeSelector,
+  type ApprovalModeSelectorProps,
+} from './ApprovalModeSelector.js';
+export {
+  ComposerMenuItemId,
+  ComposerPlusMenu,
+  type ComposerPlusMenuProps,
+} from './ComposerPlusMenu.js';
+export {
   ConversationMap,
   type ConversationMapProps,
 } from './ConversationMap.js';
+export { TurnEvidence, type TurnEvidenceProps } from './TurnEvidence.js';
 export {
-  ConversationPanel,
-  type ConversationPanelProps,
-} from './ConversationPanel.js';
-export { PromptComposer, type PromptComposerProps } from './PromptComposer.js';
+  WebConversationPage,
+  type WebConversationPageProps,
+} from './WebConversationPage.js';
+export { reduceConversation } from './conversation-reducer.js';
 export {
-  useTaskCommands,
-  type UseTaskCommandsOptions,
-} from './use-task-commands.js';
+  VoiceMode,
+  VoicePhase,
+  useVoiceInput,
+  type UseVoiceInputOptions,
+  type VoiceInputState,
+} from './use-voice-input.js';
