@@ -28,11 +28,15 @@ export function useCandidateFilesQuery(
         ? queryKeys.candidateFiles(taskId, candidateId)
         : (['candidateFiles', null, null] as const),
     enabled: Boolean(taskId && candidateId),
-    queryFn: ({ signal }) => {
+    queryFn: async ({ signal }) => {
       if (!taskId) {
         throw new Error('taskId is required');
       }
-      return client.getCandidateFiles(taskId, signal);
+      const result = await client.getCandidateFiles(taskId, signal);
+      if (result.candidateId !== candidateId) {
+        throw new Error('候选已更新，请重新打开差异');
+      }
+      return result;
     },
   });
 }

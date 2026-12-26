@@ -33,6 +33,8 @@ export interface FileTreeItemProps {
   expanded?: boolean;
   selected?: boolean;
   badge?: string;
+  addedLines?: number;
+  removedLines?: number;
   onToggle?: () => void;
   onSelect: () => void;
 }
@@ -44,12 +46,17 @@ export function FileTreeItem({
   expanded = false,
   selected = false,
   badge,
+  addedLines,
+  removedLines,
   onToggle,
   onSelect,
 }: FileTreeItemProps) {
   const paddingClass =
     DEPTH_PADDING[Math.min(Math.max(depth, 0), DEPTH_PADDING.length - 1)] ??
     'pl-2';
+  const hasStats =
+    (addedLines !== undefined && addedLines > 0) ||
+    (removedLines !== undefined && removedLines > 0);
 
   return (
     <button
@@ -98,10 +105,20 @@ export function FileTreeItem({
         ) : null}
         <span className="truncate">{name}</span>
       </span>
-      {badge ? (
-        <Badge variant="outline" className="shrink-0 font-mono text-[10px]">
-          {badge}
-        </Badge>
+      {hasStats || badge ? (
+        <span className="flex shrink-0 items-center gap-1 font-mono text-[10px] tabular-nums">
+          {addedLines !== undefined && addedLines > 0 ? (
+            <span className="text-success">+{addedLines}</span>
+          ) : null}
+          {removedLines !== undefined && removedLines > 0 ? (
+            <span className="text-destructive">-{removedLines}</span>
+          ) : null}
+          {badge ? (
+            <Badge variant="outline" className="shrink-0 font-mono text-[10px]">
+              {badge}
+            </Badge>
+          ) : null}
+        </span>
       ) : null}
     </button>
   );

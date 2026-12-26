@@ -29,6 +29,22 @@ import {
 } from '../../components/ui/index.js';
 import { InspectorTab, type Selection } from '../inspector/Inspector.js';
 
+const SAFE_SHELL_ARG_RE = /^[A-Za-z0-9_./:=,@%+-]+$/u;
+
+function formatShellCommand(argv: readonly string[]): string {
+  return argv
+    .map((arg) => {
+      if (arg.length === 0) {
+        return "''";
+      }
+      if (SAFE_SHELL_ARG_RE.test(arg)) {
+        return arg;
+      }
+      return `'${arg.replaceAll("'", "'\\''")}'`;
+    })
+    .join(' ');
+}
+
 export interface TurnEvidenceProps {
   snapshot: ConversationSnapshot;
   item: TurnItem;
@@ -224,8 +240,8 @@ export function TurnEvidence({ snapshot, item, open, act }: TurnEvidenceProps) {
             <p className="font-mono text-muted-foreground">
               目录：{challenge.cwd}
             </p>
-            <CodeBlock title="执行命令">
-              {JSON.stringify(challenge.argv)}
+            <CodeBlock title="执行命令" language="sh">
+              {formatShellCommand(challenge.argv)}
             </CodeBlock>
             {challenge.scriptPreview ? (
               <CodeBlock title="脚本预览">{challenge.scriptPreview}</CodeBlock>

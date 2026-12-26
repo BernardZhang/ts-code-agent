@@ -41,7 +41,11 @@ export function createConversationClient(transport: HostTransport) {
     return schema.parse(JSON.parse(response.body));
   }
   return {
-    validation:(taskId:string,attemptId:string)=>request('/tasks/'+taskId+'/validation/'+attemptId,z.strictObject({output:z.string()})),
+    validation: (taskId: string, attemptId: string) =>
+      request(
+        '/tasks/' + taskId + '/validation/' + attemptId,
+        z.strictObject({ output: z.string() }),
+      ),
     references: (input: ReferenceQuery) =>
       request('/conversation-references', referencePageSchema, input),
     list: () => request('/conversations', conversationListResponseSchema),
@@ -123,3 +127,5 @@ export function createConversationClient(transport: HostTransport) {
     },
   };
 }
+
+export type ConversationClient = ReturnType<typeof createConversationClient>;

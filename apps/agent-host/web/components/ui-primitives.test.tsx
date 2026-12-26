@@ -12,6 +12,8 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  ResizeDirection,
+  ResizeHandle,
   Select,
   Tabs,
   TabsContent,
@@ -149,7 +151,7 @@ describe('P1 UI primitives and AI elements (CSP-safe)', () => {
     assertNoInlineStyles(container);
   });
 
-  it('PromptInput submits on Cmd/Ctrl+Enter and blocks submit during IME composition', () => {
+  it('PromptInput submits on Enter or Cmd/Ctrl+Enter, keeps Shift+Enter for newline, and blocks submit during IME composition', () => {
     const onSubmit = vi.fn();
     render(
       <PromptInput
@@ -163,12 +165,17 @@ describe('P1 UI primitives and AI elements (CSP-safe)', () => {
     const textarea = screen.getByPlaceholderText('输入任务');
 
     fireEvent.compositionStart(textarea);
+    fireEvent.keyDown(textarea, { key: 'Enter' });
     fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true });
     expect(onSubmit).not.toHaveBeenCalled();
 
     fireEvent.compositionEnd(textarea);
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(textarea, { key: 'Enter' });
     fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true });
-    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 
   it('MessageScroller pauses auto-follow when scrolled up and resumes via button', async () => {
@@ -240,6 +247,47 @@ describe('P1 UI primitives and AI elements (CSP-safe)', () => {
 
     await user.click(screen.getByRole('treeitem', { name: /index\.ts/ }));
     expect(onSelect).toHaveBeenCalledTimes(1);
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    await user.click(screen.getByRole('button', { name: '复制代码' }));
+    expect(writeText).toHaveBeenCalledWith('export const ok = true;');
+    expect(screen.getByRole('button', { name: '已复制代码' })).toBeTruthy();
+    assertNoInlineStyles(container);
+  });
+
+  it('ResizeHandle updates width via pointer drag, keyboard arrows, and double-click reset without inline styles', () => {
+    const onChange = vi.fn();
+    const onCommit = vi.fn();
+    const { container } = render(
+      <ResizeHandle
+        label="调整项目栏宽度"
+        value={272}
+        min={200}
+        max={424}
+        step={8}
+        defaultValue={272}
+        direction={ResizeDirection.RIGHT}
+        onChange={onChange}
+        onCommit={onCommit}
+      />,
+    );
+
+    const handle = screen.getByRole('separator', { name: '调整项目栏宽度' });
+    fireEvent.pointerDown(handle, { button: 0, clientX: 272 });
+    fireEvent.pointerMove(window, { clientX: 304 });
+    fireEvent.pointerUp(window);
+    expect(onChange).toHaveBeenCalledWith(304);
+    expect(onCommit).toHaveBeenCalledWith(304);
+
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    expect(onChange).toHaveBeenCalledWith(280);
+
+    fireEvent.doubleClick(handle);
+    expect(onChange).toHaveBeenCalledWith(272);
     assertNoInlineStyles(container);
   });
 });

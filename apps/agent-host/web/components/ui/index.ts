@@ -19,6 +19,11 @@ export {
   type DialogProps,
 } from './dialog.js';
 export { Input, type InputProps } from './input.js';
+export {
+  ResizeDirection,
+  ResizeHandle,
+  type ResizeHandleProps,
+} from './resize-handle.js';
 export { Select, type SelectOption, type SelectProps } from './select.js';
 export { Separator, type SeparatorProps } from './separator.js';
 export {

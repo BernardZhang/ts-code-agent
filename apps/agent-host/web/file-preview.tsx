@@ -1,33 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import hljs from 'highlight.js/lib/core';
-import javascript from 'highlight.js/lib/languages/javascript';
-import typescript from 'highlight.js/lib/languages/typescript';
-import python from 'highlight.js/lib/languages/python';
-import java from 'highlight.js/lib/languages/java';
-import xml from 'highlight.js/lib/languages/xml';
+import { detectLanguageFromPath, highlightCode } from './lib/highlight.js';
 import { MarkdownContent } from './markdown-content.js';
 import type { FilePreview } from '../src/workspace-contract.js';
 import './file-preview.css';
-
-hljs.registerLanguage('javascript', javascript);
-hljs.registerLanguage('typescript', typescript);
-hljs.registerLanguage('python', python);
-hljs.registerLanguage('java', java);
-hljs.registerLanguage('xml', xml);
-
-const languages = new Map([
-  ['js', 'javascript'],
-  ['jsx', 'javascript'],
-  ['mjs', 'javascript'],
-  ['cjs', 'javascript'],
-  ['ts', 'typescript'],
-  ['tsx', 'typescript'],
-  ['mts', 'typescript'],
-  ['cts', 'typescript'],
-  ['py', 'python'],
-  ['pyw', 'python'],
-  ['java', 'java'],
-]);
 
 const markdownExtensions = new Set(['md', 'markdown', 'mdown', 'mkd']);
 
@@ -39,10 +14,7 @@ function CodePreview({
   language?: string | undefined;
 }) {
   const highlighted = useMemo(
-    () =>
-      language
-        ? hljs.highlight(text, { language, ignoreIllegals: true }).value
-        : null,
+    () => highlightCode(text, language),
     [text, language],
   );
   const gutter = useMemo(
@@ -116,7 +88,10 @@ export function FilePreviewContent({ preview }: { preview: FilePreview }) {
           text={preview.text}
         />
       ) : (
-        <CodePreview text={preview.text} language={languages.get(extension)} />
+        <CodePreview
+          text={preview.text}
+          language={detectLanguageFromPath(preview.path)}
+        />
       )}
     </>
   );

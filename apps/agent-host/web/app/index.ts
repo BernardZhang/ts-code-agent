@@ -1,11 +1,7 @@
-export { App } from './App.js';
+export { ConversationWorkbench } from './ConversationWorkbench.js';
 export {
-  AppProviders,
-  useWorkbench,
-  type AppProvidersProps,
-  type WorkbenchContextValue,
-} from './AppProviders.js';
-export {
-  WorkbenchLayout,
-  type WorkbenchLayoutProps,
-} from './WorkbenchLayout.js';
+  WorkbenchProvider,
+  useWorkbenchServices,
+  type WorkbenchProviderProps,
+  type WorkbenchServices,
+} from './WorkbenchProvider.js';

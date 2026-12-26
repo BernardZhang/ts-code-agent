@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { ChevronDown, ChevronRight, PanelRight, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ChangeKind,
   WorkspaceEntryKind,
@@ -23,15 +23,16 @@ import {
 } from '../../components/ui/index.js';
 import { FilePreviewContent } from '../../file-preview.js';
 import {
+  countPatchLines,
+  formatBreadcrumbPath,
+  formatTabLabel,
+  type PatchLineStats,
+} from './patch-stats.js';
+import {
   useCandidateFilesQuery,
   useFilePreviewQuery,
   useWorkspaceFilesQuery,
 } from './queries.js';
-
-export enum ExplorerFilter {
-  ALL = 'all',
-  CHANGES = 'changes',
-}
 
 export enum ExplorerViewMode {
   PREVIEW = 'preview',
@@ -129,20 +130,20 @@ interface VisibleTreeRow {
 
 function flattenVisibleTree(
   nodes: readonly TreeNode[],
-  expandedDirs: ReadonlySet<string>,
+  isExpanded: (path: string) => boolean,
   forceExpandAll: boolean,
   depth = 0,
 ): VisibleTreeRow[] {
   const rows: VisibleTreeRow[] = [];
   for (const node of nodes) {
     const isDir = node.kind === WorkspaceEntryKind.DIRECTORY;
-    const expanded = isDir && (forceExpandAll || expandedDirs.has(node.path));
+    const expanded = isDir && (forceExpandAll || isExpanded(node.path));
     rows.push({ node, depth, expanded });
     if (expanded && node.children.length > 0) {
       rows.push(
         ...flattenVisibleTree(
           node.children,
-          expandedDirs,
+          isExpanded,
           forceExpandAll,
           depth + 1,
         ),
@@ -150,6 +151,133 @@ function flattenVisibleTree(
     }
   }
   return rows;
+}
+
+enum ExplorerSection {
+  CHANGED = '已更改的文件',
+  ALL = '所有文件',
+}
+
+interface FileChange extends PatchLineStats {
+  kind: ChangeKind;
+  diffSlice: string;
+}
+
+function TreeSection({
+  section,
+  entries,
+  changes,
+  query,
+  selectedFile,
+  openFile,
+}: {
+  section: ExplorerSection;
+  entries: readonly WorkspaceEntry[];
+  changes: ReadonlyMap<string, FileChange>;
+  query: string;
+  selectedFile: string | null;
+  openFile: (path: string) => void;
+}) {
+  const [open, setOpen] = useState(true);
+  const [toggledDirs, setToggledDirs] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const changed = section === ExplorerSection.CHANGED;
+  const tree = useMemo(
+    () =>
+      buildDirectoryTree(
+        entries.filter((entry) => entry.path.toLowerCase().includes(query)),
+      ),
+    [entries, query],
+  );
+  const rows = flattenVisibleTree(
+    tree,
+    (path) => changed !== toggledDirs.has(path),
+    Boolean(query),
+  );
+  const expanded = open || Boolean(query);
+  return (
+    <div>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="w-full justify-start"
+        aria-expanded={expanded}
+        onClick={() => setOpen(!open)}
+      >
+        {expanded ? <ChevronDown /> : <ChevronRight />} {section}
+      </Button>
+      {expanded && (
+        <FileTree aria-label={section}>
+          {rows.map(({ node, depth, expanded: dirOpen }) => {
+            const directory = node.kind === WorkspaceEntryKind.DIRECTORY;
+            const change = changes.get(node.path);
+            return (
+              <FileTreeItem
+                key={node.path}
+                name={node.name}
+                depth={depth}
+                isDirectory={directory}
+                expanded={dirOpen}
+                selected={node.path === selectedFile}
+                {...(change ? { badge: CHANGE_BADGE[change.kind] } : {})}
+                {...(changed && change
+                  ? { addedLines: change.added, removedLines: change.removed }
+                  : {})}
+                onSelect={() => {
+                  if (!directory) {
+                    openFile(node.path);
+                    return;
+                  }
+                  setToggledDirs((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(node.path)) {
+                      next.delete(node.path);
+                    } else {
+                      next.add(node.path);
+                    }
+                    return next;
+                  });
+                }}
+              />
+            );
+          })}
+        </FileTree>
+      )}
+    </div>
+  );
+}
+
+function Breadcrumb({ path }: { path: string }) {
+  const [feedback, setFeedback] = useState('');
+  useEffect(() => {
+    if (!feedback) {
+      return;
+    }
+    const timer = window.setTimeout(() => setFeedback(''), 1500);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+  return (
+    <Button
+      size="sm"
+      variant="secondary"
+      title={path}
+      aria-label={`复制相对路径 ${path}`}
+      className="min-w-0 rounded-full"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(path);
+          setFeedback('已复制');
+        } catch {
+          setFeedback('复制失败');
+        }
+      }}
+    >
+      <span aria-live="polite" className="truncate">
+        {feedback || formatBreadcrumbPath(path).display}
+      </span>
+    </Button>
+  );
 }
 
 export interface ExplorerPanelProps {
@@ -160,6 +288,8 @@ export interface ExplorerPanelProps {
   candidateId?: string | null | undefined;
   selectedFile: string | null;
   onSelectFile: (path: string | null) => void;
+  hideTabs?: boolean;
+  onOpenFile?: (path: string) => void;
   reviewSlot?: ReactNode;
 }
 
@@ -171,12 +301,11 @@ export function ExplorerPanel({
   candidateId,
   selectedFile,
   onSelectFile,
+  hideTabs = false,
+  onOpenFile,
   reviewSlot,
 }: ExplorerPanelProps) {
   const queryClient = useQueryClient();
-  const [filterMode, setFilterMode] = useState<ExplorerFilter>(
-    ExplorerFilter.ALL,
-  );
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<ExplorerViewMode>(
     ExplorerViewMode.PREVIEW,
@@ -184,9 +313,17 @@ export function ExplorerPanel({
   const [openTabs, setOpenTabs] = useState<string[]>(() =>
     selectedFile ? [selectedFile] : [],
   );
-  const [expandedDirs, setExpandedDirs] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const [showTree, setShowTree] = useState(true);
+  const [previousFile, setPreviousFile] = useState(selectedFile);
+  if (previousFile !== selectedFile) {
+    setPreviousFile(selectedFile);
+    setViewMode(ExplorerViewMode.PREVIEW);
+    if (selectedFile === null) {
+      setShowTree(true);
+    } else if (!hideTabs && !openTabs.includes(selectedFile)) {
+      setOpenTabs([...openTabs, selectedFile]);
+    }
+  }
 
   const workspacePath = workspace?.path ?? null;
   const workspaceFilesQuery = useWorkspaceFilesQuery(
@@ -201,16 +338,18 @@ export function ExplorerPanel({
   );
 
   const changeByPath = useMemo(() => {
-    const map = new Map<string, { kind: ChangeKind; diffSlice: string }>();
+    const map = new Map<string, FileChange>();
     const data = candidateFilesQuery.data;
     if (!data) {
       return map;
     }
     const patchLines = data.patch.split('\n');
     for (const file of data.files) {
+      const diffSlice = patchLines.slice(file.start, file.end).join('\n');
       map.set(file.path, {
+        ...countPatchLines(diffSlice),
         kind: file.kind,
-        diffSlice: patchLines.slice(file.start, file.end).join('\n'),
+        diffSlice,
       });
     }
     return map;
@@ -226,50 +365,22 @@ export function ExplorerPanel({
     workspacePath,
     projectId,
     selectedFile,
-    !isUnappliedNewFile,
+    !candidateFilesQuery.isLoading && !isUnappliedNewFile,
   );
 
   const queryText = search.trim().toLowerCase();
 
-  const visibleRows = useMemo(() => {
-    const baseEntries: WorkspaceEntry[] =
-      filterMode === ExplorerFilter.CHANGES
-        ? (candidateFilesQuery.data?.files.map((file) => ({
-            path: file.path,
-            kind: WorkspaceEntryKind.FILE,
-          })) ?? [])
-        : (workspaceFilesQuery.data?.entries ?? []);
-
-    const filteredEntries = queryText
-      ? baseEntries.filter((entry) =>
-          entry.path.toLowerCase().includes(queryText),
-        )
-      : baseEntries;
-
-    const tree = buildDirectoryTree(filteredEntries);
-    return flattenVisibleTree(tree, expandedDirs, Boolean(queryText));
-  }, [
-    candidateFilesQuery.data?.files,
-    expandedDirs,
-    filterMode,
-    queryText,
-    workspaceFilesQuery.data?.entries,
-  ]);
-
-  function toggleDir(dirPath: string) {
-    setExpandedDirs((prev) => {
-      const next = new Set(prev);
-      if (next.has(dirPath)) {
-        next.delete(dirPath);
-      } else {
-        next.add(dirPath);
-      }
-      return next;
-    });
-  }
+  const changedEntries = useMemo(
+    () =>
+      Array.from(changeByPath.keys(), (path) => ({
+        path,
+        kind: WorkspaceEntryKind.FILE,
+      })),
+    [changeByPath],
+  );
 
   function openFile(path: string) {
-    setOpenTabs((prev) => (prev.includes(path) ? prev : [...prev, path]));
+    onOpenFile?.(path);
     onSelectFile(path);
   }
 
@@ -279,6 +390,9 @@ export function ExplorerPanel({
     setOpenTabs(nextTabs);
     if (selectedFile === path) {
       const fallback = nextTabs[Math.min(idx, nextTabs.length - 1)] ?? null;
+      if (!fallback) {
+        setShowTree(true);
+      }
       onSelectFile(fallback);
     }
   }
@@ -326,7 +440,7 @@ export function ExplorerPanel({
     if (!selectedFile) {
       return (
         <div className="p-4 text-xs text-muted-foreground">
-          从左侧文件树选择一个文件以查看源码或候选变更。
+          从右侧文件树选择一个文件以查看源码或候选变更。
         </div>
       );
     }
@@ -398,151 +512,137 @@ export function ExplorerPanel({
     return (
       <div className="flex flex-col gap-3 p-3">
         <FilePreviewContent preview={previewQuery.data} />
-        {selectedChange ? (
-          <CodeBlock title={`候选差异 · ${selectedFile}`} language="diff">
-            {selectedChange.diffSlice || '(空差异)'}
-          </CodeBlock>
-        ) : null}
         {reviewSlot}
       </div>
     );
   };
 
-  return (
-    <section
-      aria-label="文件浏览与差异"
-      className="grid h-full min-h-0 flex-1 grid-cols-[minmax(11rem,14rem)_minmax(0,1fr)] overflow-hidden bg-surface"
-    >
-      <div className="flex min-h-0 flex-col gap-2 border-r border-border bg-surface-subtle p-2.5">
-        <div className="flex items-center justify-between gap-1">
-          <div className="flex items-center gap-1">
+  const body = (
+    <>
+      <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1">
+        {selectedFile && <Breadcrumb key={selectedFile} path={selectedFile} />}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {selectedChange && (
             <Button
               size="sm"
-              variant={filterMode === ExplorerFilter.ALL ? 'default' : 'ghost'}
-              onClick={() => setFilterMode(ExplorerFilter.ALL)}
-            >
-              全部
-            </Button>
-            <Button
-              size="sm"
-              variant={
-                filterMode === ExplorerFilter.CHANGES ? 'default' : 'ghost'
+              variant="ghost"
+              disabled={isUnappliedNewFile}
+              aria-pressed={
+                isUnappliedNewFile || viewMode === ExplorerViewMode.DIFF
               }
-              onClick={() => setFilterMode(ExplorerFilter.CHANGES)}
-              disabled={!candidateId}
+              onClick={() =>
+                setViewMode(
+                  viewMode === ExplorerViewMode.DIFF
+                    ? ExplorerViewMode.PREVIEW
+                    : ExplorerViewMode.DIFF,
+                )
+              }
             >
-              变更 ({candidateFilesQuery.data?.files.length ?? 0})
+              显示更改
             </Button>
-          </div>
+          )}
           <Button
             size="icon"
             variant="ghost"
-            aria-label="刷新文件"
-            onClick={() => void handleRefresh()}
+            aria-label={showTree ? '收起文件树' : '展开文件树'}
+            aria-pressed={showTree}
+            onClick={() => setShowTree(!showTree)}
           >
-            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+            <PanelRight />
           </Button>
         </div>
-
-        <Input
-          aria-label="过滤文件"
-          placeholder="过滤路径..."
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          className="h-8 text-xs"
-        />
-
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {workspaceFilesQuery.isError ? (
-            <p role="alert" className="p-2 text-xs text-destructive">
-              目录读取失败。
-            </p>
-          ) : (
-            <FileTree aria-label="工作区文件树">
-              {visibleRows.map(({ node, depth, expanded }) => {
-                const isDir = node.kind === WorkspaceEntryKind.DIRECTORY;
-                const change = changeByPath.get(node.path);
-                return (
-                  <FileTreeItem
-                    key={node.path}
-                    name={node.name}
-                    depth={depth}
-                    isDirectory={isDir}
-                    expanded={expanded}
-                    selected={selectedFile === node.path}
-                    {...(change ? { badge: CHANGE_BADGE[change.kind] } : {})}
-                    {...(isDir ? { onToggle: () => toggleDir(node.path) } : {})}
-                    onSelect={() => {
-                      if (!isDir) {
-                        openFile(node.path);
-                      }
-                    }}
-                  />
-                );
-              })}
-            </FileTree>
-          )}
+      </div>
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <div
+          role="region"
+          aria-label="文件预览区"
+          className="min-w-0 flex-1 overflow-auto"
+        >
+          {renderViewerBody()}
+        </div>
+        <div
+          hidden={!showTree}
+          className="flex w-64 max-w-[48%] shrink-0 flex-col border-l border-border bg-surface-subtle p-2"
+        >
+          <div className="flex items-center gap-1">
+            <Input
+              aria-label="过滤文件"
+              placeholder="筛选文件..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="min-w-0 text-xs"
+            />
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="刷新文件"
+              onClick={() => void handleRefresh()}
+            >
+              <RefreshCw />
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto">
+            {candidateFilesQuery.isError && (
+              <p role="alert">变更文件读取失败。</p>
+            )}
+            {changedEntries.length > 0 && (
+              <TreeSection
+                section={ExplorerSection.CHANGED}
+                entries={changedEntries}
+                changes={changeByPath}
+                query={queryText}
+                selectedFile={selectedFile}
+                openFile={openFile}
+              />
+            )}
+            {workspaceFilesQuery.isError ? (
+              <p role="alert">目录读取失败。</p>
+            ) : (
+              <TreeSection
+                section={ExplorerSection.ALL}
+                entries={workspaceFilesQuery.data?.entries ?? []}
+                changes={changeByPath}
+                query={queryText}
+                selectedFile={selectedFile}
+                openFile={openFile}
+              />
+            )}
+          </div>
         </div>
       </div>
-
-      <div className="flex min-h-0 flex-col overflow-hidden">
-        {selectedFile && selectedChange && !isUnappliedNewFile ? (
-          <div className="flex items-center justify-end gap-1 border-b border-border bg-surface-subtle px-3 py-1">
-            <Button
-              size="sm"
-              variant={
-                viewMode === ExplorerViewMode.PREVIEW ? 'secondary' : 'ghost'
-              }
-              onClick={() => setViewMode(ExplorerViewMode.PREVIEW)}
-            >
-              文件预览
-            </Button>
-            <Button
-              size="sm"
-              variant={
-                viewMode === ExplorerViewMode.DIFF ? 'secondary' : 'ghost'
-              }
-              onClick={() => setViewMode(ExplorerViewMode.DIFF)}
-            >
-              仅看差异
-            </Button>
-          </div>
-        ) : null}
-
-        {openTabs.length > 0 && activeTabInList && selectedFile ? (
-          <Tabs
-            value={selectedFile}
-            onValueChange={onSelectFile}
-            className="min-h-0 flex-1"
-          >
-            <TabsList aria-label="已打开的文件标签">
-              {openTabs.map((tabPath) => (
-                <TabsTrigger
-                  key={tabPath}
-                  value={tabPath}
-                  onClose={() => closeTab(tabPath)}
-                >
-                  {tabPath}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            <TabsContent
-              value={selectedFile}
-              className="min-h-0 flex-1 overflow-y-auto"
-            >
-              {renderViewerBody()}
-            </TabsContent>
-          </Tabs>
-        ) : (
-          <div
-            role="region"
-            aria-label="文件预览区"
-            className="min-h-0 flex-1 overflow-y-auto"
-          >
-            {renderViewerBody()}
-          </div>
-        )}
-      </div>
+    </>
+  );
+  return (
+    <section
+      aria-label="文件浏览与差异"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface"
+    >
+      {!hideTabs && activeTabInList && selectedFile ? (
+        <Tabs
+          value={selectedFile}
+          onValueChange={onSelectFile}
+          className="min-h-0 flex-1"
+        >
+          <TabsList aria-label="已打开的文件标签">
+            {openTabs.map((path) => (
+              <TabsTrigger
+                key={path}
+                value={path}
+                title={path}
+                closeLabel={`关闭 ${path}`}
+                onClose={() => closeTab(path)}
+              >
+                {formatTabLabel(path, openTabs)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value={selectedFile} className="flex flex-col">
+            {body}
+          </TabsContent>
+        </Tabs>
+      ) : (
+        body
+      )}
     </section>
   );
 }

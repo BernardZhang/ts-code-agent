@@ -17,4 +17,22 @@ export const queryKeys = {
     projectId: string | undefined,
     path: string,
   ) => ['preview', workspacePath, projectId ?? null, path] as const,
+  conversations: () => ['conversation-list'] as const,
+  conversation: (id: string) => ['conversation', id] as const,
+  conversationDraft: (id: string) => ['draft', id] as const,
+  referencePaths: (id: string, current: unknown, prefix: string | undefined) =>
+    ['referencePaths', id, current, prefix] as const,
+  inspectTask: (taskId: string | undefined, seq?: number) =>
+    seq === undefined
+      ? (['inspect-task', taskId] as const)
+      : (['inspect-task', taskId, seq] as const),
+  inspectDiff: (
+    taskId: string | undefined,
+    candidateId: string | undefined,
+    current: boolean,
+  ) => ['inspect-diff', taskId, candidateId, current] as const,
+  validationOutput: (
+    taskId: string | undefined,
+    attemptId: string | undefined,
+  ) => ['validation', taskId, attemptId] as const,
 };
