@@ -3,7 +3,7 @@ import { readOllamaSettings } from './model-catalog.js';
 import type { TaskReplyContext } from './workspace-contract.js';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
-import { OllamaProvider } from '@ts-code-agent/adapters';
+import { OllamaProvider, openMcpTools } from '@ts-code-agent/adapters';
 import {
   generateTaskCandidate,
   CandidateTool,
@@ -141,8 +141,13 @@ export function configuredTaskRunner(
         );
       }));
     const taskId = 'task-' + randomUUID();
+    let mcp: Awaited<ReturnType<typeof openMcpTools>> | undefined;
     try {
+      if (env.AGENT_MCP_CONFIG !== undefined) {
+        mcp = await openMcpTools(env.AGENT_MCP_CONFIG, signal);
+      }
       const candidate = await generateTaskCandidate({
+        externalTools: mcp?.tools,
         root,
         parent,
         sourceTree: previous?.snapshot.tree,
@@ -181,7 +186,9 @@ export function configuredTaskRunner(
                   ? '正在查找工作区文件'
                   : event.toolName === CandidateTool.READ
                     ? '正在读取文件'
-                    : '正在检查模型提交的修改',
+                    : mcp?.tools.some((tool) => tool.name === event.toolName)
+                      ? '正在调用外部只读工具 · ' + event.toolName
+                      : '正在检查模型提交的修改',
               );
               break;
           }
@@ -241,6 +248,8 @@ export function configuredTaskRunner(
         await rm(captured.root, { recursive: true, force: true });
       }
       throw error;
+    } finally {
+      await mcp?.close().catch(() => progress?.('MCP 连接关闭失败'));
     }
   };
 }

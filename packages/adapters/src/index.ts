@@ -28,6 +28,7 @@ export {
 } from './postgres/memory-store.js';
 
 export * from './mcp/client.js';
+export * from './mcp/tools.js';
 export * from './mcp/demo-client.js';
 export * from './mcp/demo-contract.js';
 
