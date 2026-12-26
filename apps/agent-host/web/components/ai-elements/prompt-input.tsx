@@ -1,4 +1,9 @@
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useRef,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { cn } from '../../lib/utils.js';
 import { Textarea } from '../ui/textarea.js';
 
@@ -6,10 +11,13 @@ export interface PromptInputProps {
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   placeholder?: string;
   disabled?: boolean;
   ariaLabel?: string;
+  header?: ReactNode;
   footer?: ReactNode;
+  textareaRef?: RefObject<HTMLTextAreaElement | null>;
   className?: string;
 }
 
@@ -17,23 +25,26 @@ export function PromptInput({
   value,
   onChange,
   onSubmit,
+  onKeyDown,
   placeholder,
   disabled,
   ariaLabel,
+  header,
   footer,
+  textareaRef,
   className,
 }: PromptInputProps) {
   const composingRef = useRef(false);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (
-      composingRef.current ||
-      event.nativeEvent.isComposing ||
-      event.key !== 'Enter'
-    ) {
+    if (composingRef.current || event.nativeEvent.isComposing) {
       return;
     }
-    if (event.metaKey || event.ctrlKey) {
+    onKeyDown?.(event);
+    if (event.defaultPrevented || event.key !== 'Enter') {
+      return;
+    }
+    if (!event.shiftKey || event.metaKey || event.ctrlKey) {
       event.preventDefault();
       if (!disabled) {
         onSubmit();
@@ -44,11 +55,15 @@ export function PromptInput({
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 rounded-lg border border-border-strong bg-surface p-2.5',
+        'flex flex-col gap-2 rounded-xl border border-border-strong bg-surface p-2.5 shadow-xs transition-shadow focus-within:border-accent focus-within:ring-2 focus-within:ring-ring/20',
         className,
       )}
     >
+      {header ? (
+        <div className="border-b border-border pb-2">{header}</div>
+      ) : null}
       <Textarea
+        ref={textareaRef}
         aria-label={ariaLabel}
         value={value}
         disabled={disabled}

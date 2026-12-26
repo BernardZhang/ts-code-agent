@@ -1,6 +1,10 @@
 import type { DeliverySnapshot } from '@ts-code-agent/code-agent';
 import { z } from 'zod';
 import {
+  ApprovalDecision,
+  ApprovalMode,
+  ApprovalRuleKind,
+  approvalRuleSchema,
   DIRECT_ARGV_BYTE_LIMIT,
   directArgvSchema,
   directChallengeSchema,
@@ -12,6 +16,7 @@ import {
   oidSchema,
   revisionSchema,
   ValidationChannel,
+  type ApprovalRule,
   type DirectChallenge,
 } from './shared-contract.js';
 import {
@@ -30,6 +35,10 @@ import {
 } from './workspace-contract.js';
 
 export {
+  ApprovalDecision,
+  ApprovalMode,
+  ApprovalRuleKind,
+  approvalRuleSchema,
   ChangeKind,
   DIRECT_ARGV_BYTE_LIMIT,
   directArgvSchema,
@@ -42,6 +51,7 @@ export {
   ValidationChannel,
   WorkspaceEntryKind,
   WorkspaceMode,
+  type ApprovalRule,
   type CandidateFiles,
   type DirectChallenge,
   type FilePreview,
@@ -53,6 +63,7 @@ export {
 };
 
 export * from './conversations/contract.js';
+export * from './speech/speech-contract.js';
 
 export const VERIFY_CHECK = 'isolated-validation';
 
@@ -166,7 +177,7 @@ export enum DeliveryReadinessReason {
 
 export interface AgentDesktop {
   observeConversation?(
-    cursor: import('./conversations/desktop-stream.js').StreamCursor | null,
+    cursor: import('./conversations/contract.js').StreamCursor | null,
     listener: (frame: unknown) => void,
   ): () => void;
   selectWorkspace(): Promise<string | null>;

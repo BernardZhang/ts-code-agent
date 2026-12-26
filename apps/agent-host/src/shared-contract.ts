@@ -23,6 +23,57 @@ export enum GrantScope {
   PROJECT = 'project',
 }
 
+export enum ApprovalMode {
+  MANUAL = 'manual',
+  AUTO = 'auto',
+  FULL_ACCESS = 'full_access',
+  CUSTOM = 'custom',
+}
+
+export enum ApprovalDecision {
+  ALLOW = 'allow',
+  ASK = 'ask',
+  DENY = 'deny',
+}
+
+export enum ApprovalRuleKind {
+  COMMAND_PREFIX = 'command_prefix',
+  CHANNEL = 'channel',
+}
+
+export const approvalRuleSchema = z
+  .strictObject({
+    id: z.string().min(1).max(64),
+    kind: z.enum(ApprovalRuleKind),
+    pattern: z.union([
+      z.array(z.string().min(1).max(128)).min(1).max(8),
+      z.enum(ValidationChannel),
+    ]),
+    decision: z.enum(ApprovalDecision),
+    note: z.string().max(200).optional(),
+  })
+  .superRefine((rule, ctx) => {
+    if (
+      rule.kind === ApprovalRuleKind.COMMAND_PREFIX &&
+      !Array.isArray(rule.pattern)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pattern'],
+        message: 'command_prefix rule requires an argv array pattern.',
+      });
+    }
+    if (rule.kind === ApprovalRuleKind.CHANNEL && Array.isArray(rule.pattern)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pattern'],
+        message: 'channel rule requires a ValidationChannel pattern.',
+      });
+    }
+  });
+
+export type ApprovalRule = z.infer<typeof approvalRuleSchema>;
+
 export const DIRECT_ARGV_BYTE_LIMIT = 2048;
 
 export const idSchema = z.string().min(1).max(128);
