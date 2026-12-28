@@ -1,5 +1,7 @@
 export interface ToolExecutionContext {
   signal: AbortSignal;
+  runId?: string;
+  toolCallId?: string;
 }
 
 export interface ToolInputSchema<TInput> {

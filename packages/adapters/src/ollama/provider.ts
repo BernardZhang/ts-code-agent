@@ -18,6 +18,33 @@ export interface OllamaOptions {
   fetch?: typeof fetch;
 }
 
+const MAX_TOOL_CALL_PARSE_RETRIES = 2;
+const TOOL_CALL_PARSE_ERROR_PATTERN = /error parsing tool call/iu;
+
+function isToolCallParseError(error: unknown): error is ModelError {
+  return (
+    error instanceof ModelError &&
+    error.code === ModelErrorCode.PROTOCOL &&
+    TOOL_CALL_PARSE_ERROR_PATTERN.test(error.message)
+  );
+}
+
+function appendToolParseCorrection(
+  request: ModelRequest,
+  reason: string,
+): ModelRequest {
+  return {
+    ...request,
+    messages: [
+      ...request.messages,
+      {
+        role: EMessageRole.USER,
+        content: `Your previous tool call failed JSON parsing (${reason.slice(0, 160)}). Retry the tool call using strictly valid JSON arguments with no trailing characters or extra braces.`,
+      },
+    ],
+  };
+}
+
 export class OllamaProvider implements ModelProvider {
   readonly capabilities = { structuredOutput: true };
   private readonly fetcher: typeof fetch;
@@ -155,35 +182,53 @@ export class OllamaProvider implements ModelProvider {
   async generate(request: ModelRequest): Promise<ModelResult> {
     const scope = this.scope(request);
     try {
-      const response = await this.send(request, false, scope.signal);
-      // Read separately so transport failures remain distinguishable from bad JSON.
-      const text = await response.text();
-      let raw: unknown;
-      try {
-        raw = JSON.parse(text);
-      } catch (cause) {
-        throw new ModelError(
-          ModelErrorCode.PROTOCOL,
-          'Ollama 响应不是合法 JSON。',
-          {
-            cause,
-          },
-        );
-      }
-      const result = mapResponse(raw);
+      let currentRequest = request;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const response = await this.send(currentRequest, false, scope.signal);
+          // Read separately so transport failures remain distinguishable from bad JSON.
+          const text = await response.text();
+          let raw: unknown;
+          try {
+            raw = JSON.parse(text);
+          } catch (cause) {
+            throw new ModelError(
+              ModelErrorCode.PROTOCOL,
+              'Ollama 响应不是合法 JSON。',
+              {
+                cause,
+              },
+            );
+          }
+          const result = mapResponse(raw);
 
-      if (!result.done) {
-        throw new ModelError(
-          ModelErrorCode.PROTOCOL,
-          '非流式响应没有结束标记。',
-        );
+          if (!result.done) {
+            throw new ModelError(
+              ModelErrorCode.PROTOCOL,
+              '非流式响应没有结束标记。',
+            );
+          }
+          return {
+            text: result.text,
+            usage: result.usage,
+            ...(result.finishReason
+              ? { finishReason: result.finishReason }
+              : {}),
+            ...(result.toolCalls ? { toolCalls: result.toolCalls } : {}),
+          };
+        } catch (cause) {
+          if (
+            request.tools?.length &&
+            attempt < MAX_TOOL_CALL_PARSE_RETRIES &&
+            isToolCallParseError(cause) &&
+            !scope.signal.aborted
+          ) {
+            currentRequest = appendToolParseCorrection(request, cause.message);
+            continue;
+          }
+          throw cause;
+        }
       }
-      return {
-        text: result.text,
-        usage: result.usage,
-        ...(result.finishReason ? { finishReason: result.finishReason } : {}),
-        ...(result.toolCalls ? { toolCalls: result.toolCalls } : {}),
-      };
     } catch (cause) {
       throw scope.error(cause);
     } finally {
@@ -194,55 +239,77 @@ export class OllamaProvider implements ModelProvider {
   async *stream(request: ModelRequest): AsyncGenerator<ModelEvent> {
     const scope = this.scope(request);
     try {
-      const response = await this.send(request, true, scope.signal);
-      if (!response.body) {
-        throw new ModelError(ModelErrorCode.PROTOCOL, 'Ollama 返回空响应流。');
-      }
-      let text = '';
-      const toolCalls: ModelToolCall[] = [];
-      for await (const raw of parseNdjson(response.body)) {
-        scope.signal.throwIfAborted();
-        const item = mapResponse(raw);
-
-        if (item.toolCalls?.length) {
-          if (!request.tools?.length) {
+      let currentRequest = request;
+      for (let attempt = 0; ; attempt++) {
+        let emittedText = false;
+        try {
+          const response = await this.send(currentRequest, true, scope.signal);
+          if (!response.body) {
             throw new ModelError(
-              ModelErrorCode.UNSUPPORTED,
-              '未声明工具的流式请求收到意外工具调用。',
+              ModelErrorCode.PROTOCOL,
+              'Ollama 返回空响应流。',
             );
           }
-          // Ollama 原生协议提供参数对象；每个块中的调用按到达顺序累积。
-          // 不拼接参数字符串，也不按工具名或内容去重。
-          toolCalls.push(...item.toolCalls);
-        }
+          let text = '';
+          const toolCalls: ModelToolCall[] = [];
+          for await (const raw of parseNdjson(response.body)) {
+            scope.signal.throwIfAborted();
+            const item = mapResponse(raw);
 
-        if (item.text) {
-          text += item.text;
-          yield { type: EModelEventType.TEXT_DELTA, text: item.text };
-        }
+            if (item.toolCalls?.length) {
+              if (!request.tools?.length) {
+                throw new ModelError(
+                  ModelErrorCode.UNSUPPORTED,
+                  '未声明工具的流式请求收到意外工具调用。',
+                );
+              }
+              // Ollama 原生协议提供参数对象；每个块中的调用按到达顺序累积。
+              // 不拼接参数字符串，也不按工具名或内容去重。
+              toolCalls.push(...item.toolCalls);
+            }
 
-        // yield 会暂停生成器；消费方处理文字期间也可能取消或超时。
-        scope.signal.throwIfAborted();
+            if (item.text) {
+              emittedText = true;
+              text += item.text;
+              yield { type: EModelEventType.TEXT_DELTA, text: item.text };
+            }
 
-        if (item.done) {
-          yield {
-            type: EModelEventType.DONE,
-            result: {
-              text,
-              usage: item.usage,
-              ...(item.finishReason === undefined
-                ? {}
-                : { finishReason: item.finishReason }),
-              ...(toolCalls.length ? { toolCalls } : {}),
-            },
-          };
-          return;
+            // yield 会暂停生成器；消费方处理文字期间也可能取消或超时。
+            scope.signal.throwIfAborted();
+
+            if (item.done) {
+              yield {
+                type: EModelEventType.DONE,
+                result: {
+                  text,
+                  usage: item.usage,
+                  ...(item.finishReason === undefined
+                    ? {}
+                    : { finishReason: item.finishReason }),
+                  ...(toolCalls.length ? { toolCalls } : {}),
+                },
+              };
+              return;
+            }
+          }
+          throw new ModelError(
+            ModelErrorCode.PROTOCOL,
+            '响应流提前结束，缺少结束标记。',
+          );
+        } catch (cause) {
+          if (
+            !emittedText &&
+            request.tools?.length &&
+            attempt < MAX_TOOL_CALL_PARSE_RETRIES &&
+            isToolCallParseError(cause) &&
+            !scope.signal.aborted
+          ) {
+            currentRequest = appendToolParseCorrection(request, cause.message);
+            continue;
+          }
+          throw cause;
         }
       }
-      throw new ModelError(
-        ModelErrorCode.PROTOCOL,
-        '响应流提前结束，缺少结束标记。',
-      );
     } catch (cause) {
       throw scope.error(cause);
     } finally {

@@ -68,12 +68,15 @@ export {
 export {
   evaluateDelivery,
   EvaluationStatus,
+  UNVERIFIED_APPROVAL_ATTEMPT_ID,
   type DeliveryDecision,
+  type DeliveryEvaluationOptions,
   type DeliverySnapshot,
   type DeliveryVerification,
 } from './candidate/delivery-gate.js';
 export { resolveCommitTree } from './candidate/candidate-git.js';
 export {
+  CANDIDATE_GOAL_BYTE_LIMIT,
   generateTaskCandidate,
   CandidateTool,
   CandidateProposalMissing,

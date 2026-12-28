@@ -152,3 +152,29 @@ it('invalidates verification interrupted before Host restart', () => {
     tasks.close();
   }
 });
+
+it('persists and reads back task inputs longer than 2,048 characters up to 32 KiB UTF-8 across restart', () => {
+  const longGoal = '中文需求描述'.repeat(800); // 4,800 chars, 14,400 UTF-8 bytes
+  const longFeedback = '补充修订说明'.repeat(850); // 5,100 chars, 15,300 UTF-8 bytes
+  const writer = new TaskStateStore(path);
+  try {
+    writer.register('task-long', task, longGoal);
+    writer.update(
+      'task-long',
+      0,
+      { ...checked, candidateId: 'candidate-2' },
+      longFeedback,
+    );
+  } finally {
+    writer.close();
+  }
+  const reopened = new TaskStateStore(path);
+  try {
+    expect(reopened.conversation('task-long')).toEqual({
+      goal: longGoal,
+      feedback: [{ candidateId: 'candidate-2', text: longFeedback }],
+    });
+  } finally {
+    reopened.close();
+  }
+});

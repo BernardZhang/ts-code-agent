@@ -1,13 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { openHostState } from './host-state-db.js';
 import { isDeepStrictEqual } from 'node:util';
+import { IntentStatus } from './ui-contract.js';
 
-export enum IntentStatus {
-  PENDING = 'pending',
-  PUBLISHED = 'published',
-  CONFLICT = 'conflict',
-  WITHDRAWN = 'withdrawn',
-}
+export { IntentStatus };
 
 export interface DeliveryIntent {
   taskId: string;
@@ -101,7 +97,7 @@ export class DeliveryIntentStore {
          OR (? = 0 AND NOT EXISTS (SELECT 1 FROM tasks WHERE id = ?)))
         AND NOT EXISTS (
           SELECT 1 FROM delivery_intents AS d WHERE d.taskId = ? AND
-          (d.status = ? OR (d.status = ? AND EXISTS (
+          ((d.status = ? AND (d.revision = ? OR NOT EXISTS (SELECT 1 FROM tasks WHERE id=d.taskId))) OR (d.status = ? AND EXISTS (
             SELECT 1 FROM directory_delivery_files AS f
             WHERE f.taskId = d.taskId AND f.requestId = d.requestId
           )))
@@ -126,7 +122,7 @@ export class DeliveryIntentStore {
         Number(requireRegistered),
         intent.taskId,
         intent.taskId,
-        IntentStatus.PUBLISHED,
+        IntentStatus.PUBLISHED,intent.revision,
         IntentStatus.CONFLICT,
       );
     const stored = this.find(intent.taskId, intent.requestId);
@@ -152,7 +148,7 @@ export class DeliveryIntentStore {
   latest(taskId: string): StoredIntent | undefined {
     const row = this.db
       .prepare(
-        'SELECT * FROM delivery_intents WHERE taskId = ? ORDER BY rowid DESC LIMIT 1',
+        `SELECT d.* FROM delivery_intents d WHERE d.taskId=? AND (NOT EXISTS(SELECT 1 FROM tasks WHERE id=d.taskId) OR d.candidateId=(SELECT json_extract(snapshot,'$.candidateId') FROM tasks WHERE id=d.taskId)) ORDER BY rowid DESC LIMIT 1`,
       )
       .get(taskId);
     return row ? decode(row) : undefined;

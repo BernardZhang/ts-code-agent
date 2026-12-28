@@ -20,6 +20,8 @@ const LIST_DIRECTORY_TOOL_NAME = 'list_directory';
 const READ_FILE_TOOL_NAME = 'read_file';
 const SEARCH_CODE_TOOL_NAME = 'search_code';
 const GIT_STATUS_TOOL_NAME = 'git_status';
+const MCP_VERSION = 'mcp_demo_demo_version';
+const VERSION_REQUEST = '查询 MCP 版本';
 import { ETraceFileRecordType } from '@ts-code-agent/adapters';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EMessageRole } from '@ts-code-agent/core';
@@ -54,6 +56,21 @@ const server = createServer(async (request, response) => {
   const input = requestSchema.parse(JSON.parse(body));
   requests.push(input);
   const last = input.messages.at(-1)?.content;
+  if (last === VERSION_REQUEST) {
+    response.end(
+      JSON.stringify({
+        done: true,
+        message: {
+          role: EMessageRole.ASSISTANT,
+          content: '',
+          tool_calls: [
+            { function: { name: MCP_VERSION, arguments: { format: 'plain' } } },
+          ],
+        },
+      }),
+    );
+    return;
+  }
   if (last === FOLLOW_UP_REQUEST) {
     const previousRead = input.messages.find(
       (message) => message.tool_name === READ_FILE_TOOL_NAME,
@@ -210,6 +227,7 @@ function start(
   stream = true,
   baseUrl = url,
   trace = false,
+  mcpConfig?: string,
 ) {
   const child = spawn(
     process.execPath,
@@ -224,6 +242,7 @@ function start(
       targetWorkspace,
       ...(stream ? [] : ['--no-stream']),
       ...(trace ? ['--trace'] : []),
+      ...(mcpConfig ? ['--mcp-config', mcpConfig] : []),
     ],
     {
       env: { ...process.env, AGENT_TIMEOUT_MS: '3000' },
@@ -246,6 +265,51 @@ function start(
 }
 
 describe('session CLI', () => {
+  it('只在显式配置后向模型提供 MCP 工具，并将真实子进程的结果回传', async () => {
+    requests.length = 0;
+    const config = path.join(temporaryPath, 'mcp.json');
+    await writeFile(
+      config,
+      JSON.stringify({
+        servers: [
+          {
+            id: 'demo',
+            command: process.execPath,
+            args: [path.resolve('packages/adapters/dist/mcp/demo-server.js')],
+            readOnlyTools: ['demo_version'],
+          },
+        ],
+      }),
+    );
+    for (const enabled of [false, true]) {
+      const s = start(
+        workspace,
+        false,
+        url,
+        false,
+        enabled ? config : undefined,
+      );
+      try {
+        await vi.waitFor(() => expect(s.stdout()).toContain('> '));
+        s.child.stdin.write(VERSION_REQUEST + '\n');
+        await vi.waitFor(() => expect(s.stdout().split('> ')).toHaveLength(3));
+        const [first, second] = requests.splice(0);
+        expect(
+          first?.tools.some((tool) => tool.function.name === MCP_VERSION),
+        ).toBe(enabled);
+        const result = second?.messages.at(-1);
+        expect(result?.tool_name).toBe(MCP_VERSION);
+        expect(JSON.parse(result?.content ?? '')).toMatchObject(
+          enabled ? { success: true, output: '0.1.0' } : { success: false },
+        );
+        s.child.stdin.write('/exit\n');
+        expect((await s.done).code).toBe(0);
+      } finally {
+        s.child.kill();
+        await s.done;
+      }
+    }
+  });
   it('响应结束前就显示首段文字，随后继续显示尾段并正常完成', async () => {
     const firstText = '首段提前显示';
     const lastText = '尾段完成';

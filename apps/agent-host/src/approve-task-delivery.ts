@@ -16,13 +16,14 @@ interface ApprovalRequest {
   taskId: string;
   requestId: string;
   revision: number;
+  allowUnverified?: boolean;
 }
 
 /** readTask must return a synchronous, server-owned snapshot for a registered task. */
 export async function approveTaskDelivery(
   store: DeliveryIntentStore,
   readTask: (taskId: string) => RegisteredTask,
-  { taskId, requestId, revision }: ApprovalRequest,
+  { taskId, requestId, revision, allowUnverified }: ApprovalRequest,
   signal?: AbortSignal,
   requireRegistered = false,
 ) {
@@ -50,8 +51,15 @@ export async function approveTaskDelivery(
     return existing.status;
   }
 
+  const evaluationOptions = allowUnverified
+    ? { allowUnverified: true }
+    : undefined;
   const initial = readTask(taskId);
-  const approval = evaluateDelivery(initial.snapshot, revision);
+  const approval = evaluateDelivery(
+    initial.snapshot,
+    revision,
+    evaluationOptions,
+  );
   if (approval.status !== EvaluationStatus.READY) {
     throw new Error('Delivery approval rejected: ' + approval.status);
   }
@@ -68,7 +76,11 @@ export async function approveTaskDelivery(
   }
 
   const latest = readTask(taskId);
-  const checked = evaluateDelivery(latest.snapshot, revision);
+  const checked = evaluateDelivery(
+    latest.snapshot,
+    revision,
+    evaluationOptions,
+  );
   if (checked.status !== EvaluationStatus.READY) {
     throw new Error('Delivery approval rejected: ' + checked.status);
   }

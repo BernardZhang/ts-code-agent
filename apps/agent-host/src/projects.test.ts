@@ -101,3 +101,67 @@ it('persists named projects and restricts their files to the authorized director
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+it('updates and deletes a project while preserving tasks', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'agent-host-projects-crud-'));
+  const stateDir = join(dir, 'state');
+  const workspaceDir = join(dir, 'repo');
+  const subDir = join(workspaceDir, 'sub');
+  await mkdir(stateDir, { recursive: true });
+  await mkdir(subDir, { recursive: true });
+  const resolved = await resolveWorkspace(workspaceDir);
+  const host = await createTaskHost(
+    join(stateDir, 'host.db'),
+    undefined,
+    undefined,
+    () => false,
+    () => resolved,
+  );
+  try {
+    const createdRes = await host.request(
+      'POST',
+      '/api/projects',
+      'application/json',
+      JSON.stringify({ name: 'OldName', workspace: resolved.path }),
+    );
+    expect(createdRes.status).toBe(201);
+    const created = JSON.parse(createdRes.body) as {
+      id: string;
+      name: string;
+      workspace: { path: string };
+    };
+
+    const renamedRes = await host.request(
+      'POST',
+      `/api/projects/${created.id}/update`,
+      'application/json',
+      JSON.stringify({
+        name: 'NewName',
+        workspace: resolved.path,
+        folder: 'sub',
+      }),
+    );
+    expect(renamedRes.status).toBe(200);
+    const renamed = JSON.parse(renamedRes.body) as {
+      id: string;
+      name: string;
+      workspace: { path: string };
+    };
+    expect(renamed.name).toBe('NewName');
+    expect(renamed.workspace.path.endsWith('/sub')).toBe(true);
+
+    const deleteRes = await host.request(
+      'POST',
+      `/api/projects/${created.id}/delete`,
+      'application/json',
+      '{}',
+    );
+    expect(deleteRes.status).toBe(200);
+
+    const listRes = await host.request('GET', '/api/projects');
+    expect(JSON.parse(listRes.body)).toEqual({ projects: [] });
+  } finally {
+    await host.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

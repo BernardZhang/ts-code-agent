@@ -1,4 +1,11 @@
+import { fileURLToPath } from 'node:url';
+
 export const DESKTOP_PAGE = 'agent-ui://workbench/';
+export const DESKTOP_PRELOAD_FILE = './desktop-preload.cjs';
+
+export function resolveDesktopPreloadPath(moduleUrl: string): string {
+  return fileURLToPath(new URL(DESKTOP_PRELOAD_FILE, moduleUrl));
+}
 
 const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const invalidDevelopmentUrl =

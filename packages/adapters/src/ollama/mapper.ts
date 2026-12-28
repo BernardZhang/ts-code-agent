@@ -2,21 +2,46 @@ import { ModelErrorCode } from '@ts-code-agent/core';
 import { ModelError, type ModelUsage } from '@ts-code-agent/core';
 import { z } from 'zod';
 
+const toolArgumentsSchema = z
+  .union([z.record(z.string(), z.unknown()), z.string()])
+  .transform((value, ctx): Record<string, unknown> => {
+    if (typeof value !== 'string') {
+      return value;
+    }
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Fall through to Zod issue.
+    }
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Tool arguments string must be a valid JSON object.',
+    });
+    return z.NEVER;
+  });
+
 const responseSchema = z.object({
   done: z.boolean(),
   message: z.object({
     role: z.literal('assistant'),
-    content: z.string(),
+    content: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? ''),
     tool_calls: z
       .array(
         z.object({
           function: z.object({
             name: z.string().min(1),
-            arguments: z.record(z.string(), z.unknown()),
+            arguments: toolArgumentsSchema,
           }),
         }),
       )
-      .optional(),
+      .nullish()
+      .transform((value) => value ?? undefined),
   }),
   done_reason: z.string().optional(),
   prompt_eval_count: z.number().int().nonnegative().optional(),
@@ -33,9 +58,15 @@ export function mapResponse(raw: unknown) {
   }
   const parsed = responseSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new ModelError(ModelErrorCode.PROTOCOL, 'Ollama 响应格式不合法。', {
-      cause: parsed.error,
-    });
+    const issue = parsed.error.issues[0];
+    const path = issue?.path.length ? issue.path.join('.') : 'root';
+    throw new ModelError(
+      ModelErrorCode.PROTOCOL,
+      `Ollama 响应格式不合法（${path}: ${issue?.message ?? 'invalid'}）。`,
+      {
+        cause: parsed.error,
+      },
+    );
   }
   const data = parsed.data;
   const usage: ModelUsage = {};

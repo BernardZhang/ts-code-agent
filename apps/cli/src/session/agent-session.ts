@@ -75,6 +75,14 @@ export interface AgentSessionOptions
   onMemoryRecallError?: () => void;
   reportAutoMemory?: (id: string | undefined) => void;
   planExecutionContextManager?: ContextManager;
+  prepareTools?: (
+    signal: AbortSignal,
+    planning: boolean,
+  ) => Promise<{
+    runTools: ToolRegistry;
+    permissions: PermissionManager;
+    contextManager: ContextManager;
+  }>;
   generatePlan?: (
     goal: string,
     signal: AbortSignal,
@@ -101,6 +109,7 @@ export class AgentSession {
   private readonly reportAutoMemory: AgentSessionOptions['reportAutoMemory'];
   private readonly onMemoryRecallError: (() => void) | undefined;
   private readonly generatePlan: AgentSessionOptions['generatePlan'];
+  private readonly prepareTools: AgentSessionOptions['prepareTools'];
   private readonly initialMessages: ModelMessage[];
   private readonly request: AgentSessionOptions['request'];
   private readonly runOptions: Omit<AgentRunOptions, 'request'>;
@@ -117,6 +126,7 @@ export class AgentSession {
     ];
     this.messages = structuredClone(this.initialMessages);
     this.generatePlan = options.generatePlan;
+    this.prepareTools = options.prepareTools;
     this.memory = options.memory;
     this.reportAutoMemory = options.reportAutoMemory;
     this.onMemoryRecallError = options.onMemoryRecallError;
@@ -271,7 +281,13 @@ export class AgentSession {
         };
       }
       signal.throwIfAborted();
-      const planOptions = draft ? this.configurePlanRun(draft) : {};
+      const prepared = this.prepareTools
+        ? await this.prepareTools(signal, Boolean(draft))
+        : undefined;
+      signal.throwIfAborted();
+      const planOptions = draft
+        ? this.configurePlanRun(draft, prepared?.runTools)
+        : {};
       const collectEvidence = (event: AgentEvent) => {
         // Runner 给同一次调用分配相同的 ID，并在拿到工具结果后发出完成事件。
         if (
@@ -292,6 +308,7 @@ export class AgentSession {
       const result = await this.runner.run({
         ...this.runOptions,
         ...planOptions,
+        ...prepared,
         ...(budgetLedger === undefined ? {} : { budgetLedger }),
         ...(recalledMemory === undefined
           ? {}
@@ -374,11 +391,13 @@ export class AgentSession {
     }
   }
 
-  private configurePlanRun(draft: ActiveTaskPlan): Partial<AgentRunOptions> {
+  private configurePlanRun(
+    draft: ActiveTaskPlan,
+    runTools = new ToolRegistry(),
+  ): Partial<AgentRunOptions> {
     let visibleReferences = new Set<string>();
     const referenceKey = (ref: { runId: string; toolCallId: string }) =>
       `${ref.runId}/${ref.toolCallId}`;
-    const runTools = new ToolRegistry();
     runTools.register(
       createUpdatePlanTool(draft, () =>
         draft.evidence.filter((ref) =>

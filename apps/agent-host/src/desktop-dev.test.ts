@@ -1,8 +1,28 @@
+import { access } from 'node:fs/promises';
 import { expect, it } from 'vitest';
-import { resolveDesktopPage } from './desktop-dev.js';
+import {
+  resolveDesktopPage,
+  resolveDesktopPreloadPath,
+} from './desktop-dev.js';
 
 it('uses the custom app page when no development server is configured', () => {
   expect(resolveDesktopPage(undefined)).toBe('agent-ui://workbench/');
+});
+
+it('resolves desktop-preload.cjs adjacent to both dist and packaged entrypoints', async () => {
+  expect(
+    resolveDesktopPreloadPath('file:///app/apps/agent-host/dist/desktop.js'),
+  ).toBe('/app/apps/agent-host/dist/desktop-preload.cjs');
+  expect(
+    resolveDesktopPreloadPath(
+      'file:///Applications/Code%20Agent.app/Contents/Resources/app/main.js',
+    ),
+  ).toBe(
+    '/Applications/Code Agent.app/Contents/Resources/app/desktop-preload.cjs',
+  );
+  await expect(
+    access(resolveDesktopPreloadPath(import.meta.url)),
+  ).resolves.toBeUndefined();
 });
 
 it('accepts an HTTP development server on loopback', () => {

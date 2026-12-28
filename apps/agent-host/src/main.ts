@@ -43,7 +43,6 @@ const host = await startAgentHost(
   configuredModelCatalog(),
 );
 console.log('本机浏览器登录入口 · ' + loginPath);
-console.log('Agent UI · ' + host.origin + '/#key=' + host.bootstrapToken);
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, () => {

@@ -46,9 +46,16 @@ export type DeliveryDecision =
     }
   | { status: Exclude<EvaluationStatus, EvaluationStatus.READY> };
 
+export interface DeliveryEvaluationOptions {
+  allowUnverified?: boolean;
+}
+
+export const UNVERIFIED_APPROVAL_ATTEMPT_ID = 'unverified-manual-approval';
+
 export function evaluateDelivery(
   snapshot: DeliverySnapshot,
   expectedRevision: number,
+  options?: DeliveryEvaluationOptions,
 ): DeliveryDecision {
   if (snapshot.revision !== expectedRevision) {
     return { status: EvaluationStatus.STALE_REVISION };
@@ -66,6 +73,19 @@ export function evaluateDelivery(
   }
 
   const verification = snapshot.verification;
+  if (options?.allowUnverified) {
+    if (verification?.running) {
+      return { status: EvaluationStatus.VERIFICATION_REQUIRED };
+    }
+    return {
+      status: EvaluationStatus.READY,
+      revision: snapshot.revision,
+      candidateId: snapshot.candidateId,
+      tree: snapshot.tree,
+      policyId: snapshot.policyId,
+      attemptId: verification?.attemptId ?? UNVERIFIED_APPROVAL_ATTEMPT_ID,
+    };
+  }
   if (
     !verification ||
     verification.running ||

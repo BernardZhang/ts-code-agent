@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { FrameKind, type ConversationFrame } from './conversations/contract.js';
 import type { ReadModelCatalog } from './model-catalog.js';
 import type { ResolvedWorkspace, WorkspaceAccessError } from './workspace.js';
 import { readFile } from 'node:fs/promises';
@@ -11,6 +13,12 @@ import {
 import { createTaskHost } from './task-host.js';
 import type { RunTask } from './run-task.js';
 import type { CandidateVerifier } from './isolated-validation.js';
+import {
+  isSpeechTranscribeRoute,
+  SPEECH_MAX_AUDIO_BYTES,
+} from './speech/speech-contract.js';
+import type { SpeechProvider } from './speech/speech-provider.js';
+import { HOST_REQUEST_BODY_LIMIT, HostErrorCode } from './ui-contract.js';
 
 const LOOPBACK = '127.0.0.1';
 function tokenMatches(actual: string | undefined, expected: string): boolean {
@@ -27,14 +35,17 @@ function json(res: ServerResponse, status: number, data: unknown): void {
   res.end(JSON.stringify(data));
 }
 
-async function readBody(req: IncomingMessage): Promise<string | undefined> {
+async function readBody(
+  req: IncomingMessage,
+  limit = HOST_REQUEST_BODY_LIMIT,
+): Promise<string | undefined> {
   const chunks: Buffer[] = [];
   let received = 0;
   for await (const chunk of req.iterator({
     destroyOnReturn: false,
   }) as AsyncIterable<Buffer>) {
     received += chunk.length;
-    if (received > 4096) {
+    if (received > limit) {
       return undefined;
     }
     chunks.push(chunk);
@@ -51,6 +62,7 @@ export async function startAgentHost(
   publishLocalLogin?: (url: string) => void,
   workspace?: () => ResolvedWorkspace | WorkspaceAccessError | undefined,
   readModelCatalog?: ReadModelCatalog,
+  speechProvider?: SpeechProvider,
 ): Promise<{
   origin: string;
   bootstrapToken: string;
@@ -63,6 +75,11 @@ export async function startAgentHost(
     canRunTask,
     workspace,
     readModelCatalog,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    speechProvider,
   );
 
   const bootstrapToken = randomBytes(32).toString('hex');
@@ -77,7 +94,7 @@ export async function startAgentHost(
       if (res.headersSent) {
         res.destroy();
       } else {
-        json(res, 500, { code: 'hostError' });
+        json(res, 500, { code: HostErrorCode.HOST_ERROR });
       }
     });
   });
@@ -94,7 +111,7 @@ export async function startAgentHost(
       (req.headers.origin && req.headers.origin !== origin) ||
       (req.method === 'POST' && req.headers.origin !== origin)
     ) {
-      return json(res, 403, { code: 'originRejected' });
+      return json(res, 403, { code: HostErrorCode.ORIGIN_REJECTED });
     }
     const pathname = req.url?.split('?')[0] ?? '';
     if (
@@ -124,7 +141,7 @@ export async function startAgentHost(
           'code' in error &&
           error.code === 'ENOENT'
         ) {
-          return json(res, 404, { code: 'assetNotFound' });
+          return json(res, 404, { code: HostErrorCode.ASSET_NOT_FOUND });
         }
         throw error;
       }
@@ -134,7 +151,7 @@ export async function startAgentHost(
         !currentBootstrap ||
         !tokenMatches(req.headers.authorization, 'Bearer ' + currentBootstrap)
       ) {
-        return json(res, 401, { code: 'authenticationRequired' });
+        return json(res, 401, { code: HostErrorCode.AUTHENTICATION_REQUIRED });
       }
       // Publish synchronously so concurrent exchanges cannot both claim a key.
       if (publishLocalLogin) {
@@ -157,12 +174,87 @@ export async function startAgentHost(
       .find((part) => part.startsWith(cookieKey + '='))
       ?.slice(cookieKey.length + 1);
     if (!tokenMatches(cookie, session)) {
-      return json(res, 401, { code: 'authenticationRequired' });
+      return json(res, 401, { code: HostErrorCode.AUTHENTICATION_REQUIRED });
+    }
+
+    const events = /^\/api\/conversations(?:\/([^/]+))?\/events$/u.exec(
+      pathname,
+    );
+    if (req.method === 'GET' && events) {
+      const id = events[1];
+      const query = new URL(req.url ?? '', origin).searchParams;
+      const streamId = query.get('streamId');
+      const afterSeq = query.get('afterSeq');
+      if (
+        id
+          ? !z.uuid().safeParse(id).success ||
+            !streamId ||
+            !z.uuid().safeParse(streamId).success ||
+            !afterSeq ||
+            !/^\d+$/u.test(afterSeq) ||
+            !Number.isSafeInteger(Number(afterSeq)) ||
+            query.size !== 2
+          : query.size !== 0
+      ) {
+        return json(res, 400, { code: HostErrorCode.INVALID_TASK });
+      }
+      if (id && !host.ledger.creationDigest(id)) {
+        return json(res, 404, { code: HostErrorCode.ROUTE_NOT_FOUND });
+      }
+      if (streams.size >= 8) {
+        return json(res, 503, {
+          code: HostErrorCode.TOO_MANY_ACTIVITY_STREAMS,
+        });
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'X-Accel-Buffering': 'no',
+      });
+      res.flushHeaders();
+      streams.add(res);
+
+      const heartbeat = setInterval(() => {
+        if (!res.write(': heartbeat\n\n')) {
+          res.destroy();
+        }
+      }, 15000);
+      res.once('close', () => {
+        clearInterval(heartbeat);
+        streams.delete(res);
+        stop?.();
+      });
+      const send = (frame: ConversationFrame) => {
+        const seq =
+          frame.kind === FrameKind.EVENTS
+            ? frame.events.at(-1)?.seq
+            : undefined;
+        const label =
+          seq === undefined ? '' : 'id: ' + streamId + ':' + seq + '\n';
+        res.write(label + 'data: ' + JSON.stringify(frame) + '\n\n');
+        if (res.writableLength > 256 * 1024) {
+          res.destroy();
+          throw new Error('Slow consumer');
+        }
+        if (frame.kind === FrameKind.RESYNC) {
+          res.end();
+        }
+      };
+      const stop =
+        id && streamId
+          ? host.stream.subscribe(
+              id,
+              { streamId, afterSeq: Number(afterSeq) },
+              send,
+            )
+          : host.stream.subscribeList(send);
+      return;
     }
 
     if (req.method === 'GET' && req.url === '/api/activity/stream') {
       if (streams.size >= 8) {
-        return json(res, 503, { code: 'tooManyActivityStreams' });
+        return json(res, 503, {
+          code: HostErrorCode.TOO_MANY_ACTIVITY_STREAMS,
+        });
       }
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
@@ -199,13 +291,36 @@ export async function startAgentHost(
       return;
     }
 
-    const body = req.method === 'POST' ? await readBody(req) : undefined;
-    const result = await host.request(
+    const isSpeechTranscribe = isSpeechTranscribeRoute(
       req.method ?? '',
-      req.url ?? '',
-      req.headers['content-type']?.split(';')[0],
-      body,
+      pathname,
     );
+    if (isSpeechTranscribe) {
+      req.setTimeout(0);
+    }
+    const bodyLimit = isSpeechTranscribe
+      ? SPEECH_MAX_AUDIO_BYTES
+      : HOST_REQUEST_BODY_LIMIT;
+    const body =
+      req.method === 'POST' ? await readBody(req, bodyLimit) : undefined;
+    const requestAbort = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) {
+        requestAbort.abort();
+      }
+    };
+    res.once('close', onClose);
+    const result = await host
+      .request(
+        req.method ?? '',
+        req.url ?? '',
+        req.headers['content-type']?.split(';')[0],
+        body,
+        requestAbort.signal,
+      )
+      .finally(() => {
+        res.off('close', onClose);
+      });
     if (!res.destroyed) {
       res.writeHead(result.status, { 'Content-Type': result.contentType });
       res.end(result.body);

@@ -301,7 +301,7 @@ it.each([false, true])(
                           content:
                             ++proposal === 1
                               ? 'wrong'
-                              : proposal === 3
+                              : proposal === 2 || proposal === 4
                                 ? 'intermediate'
                                 : 'fixed',
                         },
@@ -396,14 +396,13 @@ it.each([false, true])(
           }),
         ).toMatchObject({ status: 201 });
       }
-      const beforeLimit = calls;
-      expect(
-        await post(url + '/revise', {
-          revision: (await read()).snapshot.revision,
-          feedback: 'Unexpected extra revision',
-        }),
-      ).toMatchObject({ status: 409 });
-      expect(calls).toBe(beforeLimit);
+      const beforeRevision = calls;
+      const fourth = await post(url + '/revise', {
+        revision: (await read()).snapshot.revision,
+        feedback: 'Finish the fourth revision',
+      });
+      expect(fourth.status, fourth.body).toBe(201);
+      expect(calls).toBeGreaterThan(beforeRevision);
       const diff = await host.request('GET', url + '/diff');
       expect(diff.body).toContain('-base');
       expect(diff.body).toContain('+fixed');
