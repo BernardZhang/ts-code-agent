@@ -9,6 +9,7 @@ export {
 } from './ComposerPlusMenu.js';
 export {
   ConversationMap,
+  TurnSemantic,
   type ConversationMapProps,
 } from './ConversationMap.js';
 export { TurnEvidence, type TurnEvidenceProps } from './TurnEvidence.js';

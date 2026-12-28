@@ -30,6 +30,7 @@ import {
   ComposerMenuItemId,
   ComposerPlusMenu,
   ConversationMap,
+  TurnSemantic,
 } from './index.js';
 import {
   ComposerMenuActionKind,
@@ -294,5 +295,53 @@ describe('ConversationMap and ModelSelector features', () => {
             rule.pattern.join(' ') === 'pnpm build',
         ),
     ).toBe(true);
+  });
+
+  it('ConversationMap 2.0 reads data-turn-semantic and reflects semantic spectrum ticks and preview badge', async () => {
+    const user = userEvent.setup();
+
+    function SemanticMapHarness() {
+      const scrollerRef = useRef<HTMLDivElement>(null);
+      const threadRef = useRef<HTMLDivElement>(null);
+      return (
+        <div className="flex">
+          <ConversationMap
+            scope="semantic-conv"
+            visible
+            scrollerRef={scrollerRef}
+            threadRef={threadRef}
+          />
+          <div ref={scrollerRef}>
+            <div ref={threadRef}>
+              <div data-turn-semantic={TurnSemantic.CHANGE}>
+                <div data-message-role="user">修改登录模块</div>
+                <div data-message-role="assistant">已生成补丁</div>
+              </div>
+              <div data-turn-semantic={TurnSemantic.ALERT}>
+                <div data-message-role="user">运行测试</div>
+                <div data-message-role="assistant">需要授权</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const { container } = render(<SemanticMapHarness />);
+    await waitFor(() => {
+      expect(container.querySelectorAll('.map-bar-tick')).toHaveLength(2);
+    });
+
+    const ticks = container.querySelectorAll('.map-bar-tick');
+    expect(ticks[0]?.getAttribute('data-turn-semantic')).toBe(
+      TurnSemantic.CHANGE,
+    );
+    expect(ticks[1]?.getAttribute('data-turn-semantic')).toBe(
+      TurnSemantic.ALERT,
+    );
+
+    await user.hover(screen.getByRole('button', { name: /修改登录模块/ }));
+    expect(screen.getByText('含变更')).toBeTruthy();
+    expect(container.querySelectorAll('[style]')).toHaveLength(0);
   });
 });

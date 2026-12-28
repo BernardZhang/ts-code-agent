@@ -617,6 +617,44 @@
   box-shadow: inset 2px 0 0 var(--color-accent);
 }
 
+/* Diff hunk review flow & segmented energy bar (CSP-safe) */
+.review-energy-segment {
+  background-color: var(--color-border);
+  transition: background-color 180ms ease;
+}
+
+.review-energy-segment[data-segment-state='reviewed'] {
+  background-color: var(--color-accent);
+}
+
+.diff-hunk-group {
+  transition: opacity 160ms ease;
+}
+
+.diff-hunk-group[data-hunk-reviewed='true'] {
+  opacity: 0.56;
+}
+
+.diff-hunk-group[data-hunk-reviewed='true']:hover,
+.diff-hunk-group[data-hunk-reviewed='true']:focus-within,
+.diff-hunk-group[data-hunk-active='true'] {
+  opacity: 1;
+}
+
+.diff-hunk-group[data-hunk-active='true'] {
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+/* Composer drag @reference magnetic dropzone (CSP-safe) */
+.composer-dropzone[data-drop-active='true'] {
+  border-top-color: var(--color-accent);
+  background-color: color-mix(
+    in srgb,
+    var(--color-accent) 10%,
+    var(--color-surface-subtle)
+  );
+}
+
 /* Shared syntax highlighting tokens (Markdown, FilePreview, DiffViewer) */
 .hljs-keyword,
 .hljs-meta,

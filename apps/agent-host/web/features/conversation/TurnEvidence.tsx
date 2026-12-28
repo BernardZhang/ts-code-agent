@@ -27,6 +27,7 @@ import {
   CardHeader,
   CardTitle,
 } from '../../components/ui/index.js';
+import { writeDraggedReferencePath } from '../../lib/drag-reference.js';
 import { InspectorTab, type Selection } from '../inspector/Inspector.js';
 
 const SAFE_SHELL_ARG_RE = /^[A-Za-z0-9_./:=,@%+-]+$/u;
@@ -129,6 +130,10 @@ export function TurnEvidence({
                     <button
                       key={file.path}
                       type="button"
+                      draggable
+                      onDragStart={(event) =>
+                        writeDraggedReferencePath(event.dataTransfer, file.path)
+                      }
                       data-evidence-active={isFileActive ? 'true' : undefined}
                       className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left font-mono text-xs transition-colors hover:bg-surface-muted"
                       onClick={() =>

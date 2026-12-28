@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import {
   CONVERSATION_CONTRACT_VERSION,
@@ -15,6 +21,7 @@ import {
 } from '../../src/ui-contract.js';
 import type { ConversationClient } from '../api/conversation-client.js';
 import { createFakeHostClient } from '../api/fake-host-client.js';
+import { REFERENCE_DRAG_MIME } from '../lib/drag-reference.js';
 import { ConversationWorkbench, WorkbenchProvider } from './index.js';
 import { WorkbenchAmbientState } from './workbench-ambient.js';
 
@@ -213,6 +220,18 @@ describe('ConversationWorkbench integration', () => {
 
     expect(await screen.findByText('README 内容完整。')).toBeTruthy();
     expect(screen.getByRole('button', { name: '@README.md' })).toBeTruthy();
+    const dropzone = container.querySelector('[data-composer-dropzone]');
+    expect(dropzone).not.toBeNull();
+    const dragData = {
+      types: [REFERENCE_DRAG_MIME],
+      getData: (type: string) =>
+        type === REFERENCE_DRAG_MIME ? 'src/app.ts' : '',
+    };
+    fireEvent.dragOver(dropzone!, { dataTransfer: dragData });
+    expect(dropzone?.getAttribute('data-drop-active')).toBe('true');
+    fireEvent.drop(dropzone!, { dataTransfer: dragData });
+    expect(dropzone?.getAttribute('data-drop-active')).toBe('false');
+    expect(screen.getByText('@src/app.ts')).toBeTruthy();
     expect(screen.getByRole('button', { name: '复制代码' })).toBeTruthy();
     expect(screen.getAllByRole('button', { name: '复制回复' }).length).toBe(2);
     expect(screen.getByRole('heading', { name: '检查 README' })).toBeTruthy();

@@ -49,7 +49,11 @@ import {
   ComposerPlusMenu,
   applyComposerMenuAction,
 } from './ComposerPlusMenu.js';
-import { ConversationMap } from './ConversationMap.js';
+import { ConversationMap, TurnSemantic } from './ConversationMap.js';
+import {
+  hasDraggedReferencePath,
+  readDraggedReferencePath,
+} from '../../lib/drag-reference.js';
 import { evaluateApprovalPolicy } from './approval-policy.js';
 import { reduceConversation } from './conversation-reducer.js';
 import {
@@ -131,6 +135,39 @@ function formatDurationMmSs(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function classifyTurnSemantic(
+  status: TurnStatus,
+  items: readonly TurnItem[],
+): TurnSemantic {
+  if (
+    status === TurnStatus.FAILED ||
+    status === TurnStatus.INTERRUPTED ||
+    status === TurnStatus.WAITING_AUTHORIZATION ||
+    items.some(
+      (item) =>
+        item.kind === TurnItemKind.ERROR ||
+        item.status === TurnItemStatus.FAILED ||
+        item.status === TurnItemStatus.DECLINED ||
+        (item.kind === TurnItemKind.AUTHORIZATION &&
+          item.status === TurnItemStatus.WAITING),
+    )
+  ) {
+    return TurnSemantic.ALERT;
+  }
+  if (
+    items.some(
+      (item) =>
+        item.kind === TurnItemKind.CHANGE || item.kind === TurnItemKind.WRITE,
+    )
+  ) {
+    return TurnSemantic.CHANGE;
+  }
+  if (items.some((item) => item.kind === TurnItemKind.TOOL)) {
+    return TurnSemantic.TOOL;
+  }
+  return TurnSemantic.CHAT;
+}
+
 export interface WebConversationPageProps {
   id: string;
   workspace: Workspace | null;
@@ -206,6 +243,7 @@ export function WebConversationPage({
   const [sending, setSending] = useState(false);
   const [connected, setConnected] = useState(false);
   const [generation, setGeneration] = useState(0);
+  const [dragActive, setDragActive] = useState(false);
 
   useEffect(() => {
     onConnectionChange?.(connected);
@@ -271,12 +309,19 @@ export function WebConversationPage({
   });
 
   const paths = suggestions.data?.paths ?? [];
-  const selectPath = (path: string) => {
+  const addReferencePath = (path: string) => {
     if (references.length >= 8 && !references.includes(path)) {
       setError('最多引用 8 个文件');
+      return false;
+    }
+    setReferences((prev) => (prev.includes(path) ? prev : [...prev, path]));
+    setError('');
+    return true;
+  };
+  const selectPath = (path: string) => {
+    if (!addReferencePath(path)) {
       return;
     }
-    setReferences([...new Set([...references, path])]);
     setText(text.replace(/@[^\s]*$/u, ''));
     setDismissed(true);
   };
@@ -624,7 +669,14 @@ export function WebConversationPage({
               ) : null}
 
               {snapshot.turns.map((turn) => (
-                <div key={turn.turnId} className="flex flex-col gap-3">
+                <div
+                  key={turn.turnId}
+                  data-turn-semantic={classifyTurnSemantic(
+                    turn.status,
+                    turn.items,
+                  )}
+                  className="flex flex-col gap-3"
+                >
                   {groupTurnItems(turn.items).map((segment) => {
                     if (segment.kind === TurnRenderSegmentKind.TOOL_GROUP) {
                       return (
@@ -785,8 +837,55 @@ export function WebConversationPage({
           </MessageScroller>
         </div>
 
-        <div className="shrink-0 border-t border-border bg-surface-subtle px-5 py-3">
+        <div
+          data-composer-dropzone="true"
+          data-drop-active={dragActive ? 'true' : 'false'}
+          onDragEnter={(event) => {
+            if (!hasDraggedReferencePath(event.dataTransfer)) {
+              return;
+            }
+            event.preventDefault();
+            setDragActive(true);
+          }}
+          onDragOver={(event) => {
+            if (!hasDraggedReferencePath(event.dataTransfer)) {
+              return;
+            }
+            event.preventDefault();
+            if (event.dataTransfer) {
+              event.dataTransfer.dropEffect = 'copy';
+            }
+            if (!dragActive) {
+              setDragActive(true);
+            }
+          }}
+          onDragLeave={(event) => {
+            if (
+              !event.currentTarget.contains(event.relatedTarget as Node | null)
+            ) {
+              setDragActive(false);
+            }
+          }}
+          onDrop={(event) => {
+            const droppedPath = readDraggedReferencePath(event.dataTransfer);
+            setDragActive(false);
+            if (!droppedPath) {
+              return;
+            }
+            event.preventDefault();
+            addReferencePath(droppedPath);
+          }}
+          className="composer-dropzone shrink-0 border-t border-border bg-surface-subtle px-5 py-3 transition-colors"
+        >
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+            {dragActive ? (
+              <div
+                role="status"
+                className="flex items-center justify-center rounded-lg border border-dashed border-accent bg-surface px-3 py-1.5 text-xs font-medium text-accent"
+              >
+                松开以添加 @文件引用
+              </div>
+            ) : null}
             {error ? (
               <div
                 role="alert"

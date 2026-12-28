@@ -1,5 +1,10 @@
 import { ChevronDown, ChevronRight, FileCode2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { ChangeKind } from '../../../src/workspace-contract.js';
 import { Badge, Collapsible } from '../../components/ui/index.js';
 import { detectLanguageFromPath, highlightCode } from '../../lib/highlight.js';
@@ -7,6 +12,11 @@ import { cn } from '../../lib/utils.js';
 
 export enum SpotlightState {
   ACTIVE = 'active',
+}
+
+export enum ReviewSegmentState {
+  REVIEWED = 'reviewed',
+  PENDING = 'pending',
 }
 
 export interface DiffFileEntry {
@@ -48,6 +58,76 @@ interface ParsedDiffFile {
   added: number;
   removed: number;
   lines: readonly ParsedDiffLine[];
+}
+
+interface ParsedDiffHunkGroup {
+  id: string;
+  filePath: string;
+  line: number;
+  header: ParsedDiffLine | null;
+  body: readonly ParsedDiffLine[];
+  reviewId: string | null;
+  reviewLabel: string | null;
+}
+
+function groupSectionHunks(
+  section: ParsedDiffFile,
+  reviewDetailByLine: ReadonlyMap<number, DiffReviewDetail>,
+  legacyReviewByLine: ReadonlyMap<number, string>,
+): readonly ParsedDiffHunkGroup[] {
+  const visibleLines = section.lines.filter(
+    (line) =>
+      line.kind !== DiffLineKind.META ||
+      Boolean(reviewDetailByLine.get(line.globalIndex)) ||
+      Boolean(legacyReviewByLine.get(line.globalIndex)),
+  );
+  const groups: ParsedDiffHunkGroup[] = [];
+  let current: {
+    id: string;
+    filePath: string;
+    line: number;
+    header: ParsedDiffLine | null;
+    body: ParsedDiffLine[];
+    reviewId: string | null;
+    reviewLabel: string | null;
+  } | null = null;
+
+  for (const line of visibleLines) {
+    if (line.kind === DiffLineKind.HUNK || line.kind === DiffLineKind.META) {
+      const detail = reviewDetailByLine.get(line.globalIndex);
+      const legacyPath = legacyReviewByLine.get(line.globalIndex);
+      const reviewId = detail?.id ?? legacyPath ?? null;
+      current = {
+        id: `${section.path}:${line.globalIndex}`,
+        filePath: section.path,
+        line: line.globalIndex,
+        header: line,
+        body: [],
+        reviewId,
+        reviewLabel: reviewId
+          ? `审阅 ${detail?.path ?? legacyPath ?? section.path} ${detail?.header ?? '文件'}`
+          : null,
+      };
+      groups.push(current);
+      continue;
+    }
+
+    if (!current) {
+      current = {
+        id: `${section.path}:${line.globalIndex}`,
+        filePath: section.path,
+        line: line.globalIndex,
+        header: null,
+        body: [],
+        reviewId: null,
+        reviewLabel: null,
+      };
+      groups.push(current);
+    }
+    current.body.push(line);
+  }
+
+  return groups;
 }
 
 const HUNK_HEADER_RE = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/u;
@@ -282,6 +362,7 @@ export function DiffViewer({
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [activeHunkIndex, setActiveHunkIndex] = useState<number | null>(null);
 
   useEffect(() => {
     if (!spotlightPath || !spotlightToken) {
@@ -319,6 +400,24 @@ export function DiffViewer({
     return map;
   }, [files, reviewDetails, reviewItemIds]);
 
+  const sectionHunks = useMemo(
+    () =>
+      sections.map((section) => ({
+        section,
+        hunks: groupSectionHunks(
+          section,
+          reviewDetailByLine,
+          legacyReviewByLine,
+        ),
+      })),
+    [sections, reviewDetailByLine, legacyReviewByLine],
+  );
+
+  const flatHunks = useMemo(
+    () => sectionHunks.flatMap((entry) => entry.hunks),
+    [sectionHunks],
+  );
+
   function toggleFile(path: string) {
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -338,11 +437,120 @@ export function DiffViewer({
       : currentlyReviewed;
   }
 
+  const orderedReviewIds = useMemo(() => {
+    if (reviewItemIds && reviewItemIds.length > 0) {
+      return reviewItemIds;
+    }
+    return flatHunks
+      .map((hunk) => hunk.reviewId)
+      .filter((id): id is string => Boolean(id));
+  }, [flatHunks, reviewItemIds]);
+
+  const reviewedCount = orderedReviewIds.filter((id) =>
+    isItemReviewed(id),
+  ).length;
+
+  const focusHunk = (nextIndex: number) => {
+    const target = flatHunks[nextIndex];
+    if (!target) {
+      return;
+    }
+    setActiveHunkIndex(nextIndex);
+    setCollapsed((prev) => {
+      if (!prev.has(target.filePath)) {
+        return prev;
+      }
+      const next = new Set(prev);
+      next.delete(target.filePath);
+      return next;
+    });
+    onJumpToLine?.(target.line);
+  };
+
+  const handleViewerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.tagName === 'BUTTON' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    if (flatHunks.length === 0) {
+      return;
+    }
+    const key = event.key.toLowerCase();
+    if (key === 'j') {
+      event.preventDefault();
+      const nextIndex =
+        activeHunkIndex === null
+          ? 0
+          : Math.min(activeHunkIndex + 1, flatHunks.length - 1);
+      focusHunk(nextIndex);
+    } else if (key === 'k') {
+      event.preventDefault();
+      const nextIndex =
+        activeHunkIndex === null
+          ? flatHunks.length - 1
+          : Math.max(activeHunkIndex - 1, 0);
+      focusHunk(nextIndex);
+    } else if (event.key === ' ') {
+      const currentHunk =
+        activeHunkIndex !== null ? flatHunks[activeHunkIndex] : null;
+      if (reviewable && currentHunk?.reviewId && !pendingReviewId) {
+        event.preventDefault();
+        onToggleReview(currentHunk.reviewId);
+      }
+    }
+  };
+
   const totalAdded = sections.reduce((sum, s) => sum + s.added, 0);
   const totalRemoved = sections.reduce((sum, s) => sum + s.removed, 0);
+  const activeHunkId =
+    activeHunkIndex !== null ? (flatHunks[activeHunkIndex]?.id ?? null) : null;
 
   return (
-    <div className="space-y-3">
+    <div
+      role="region"
+      aria-label="代码差异审阅区"
+      tabIndex={0}
+      onKeyDown={handleViewerKeyDown}
+      className="space-y-3 outline-none focus-visible:ring-1 focus-visible:ring-ring"
+    >
+      {reviewable && orderedReviewIds.length > 0 ? (
+        <div className="space-y-1.5 rounded-lg border border-border bg-surface-subtle px-2.5 py-2 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium text-foreground tabular-nums">
+              已审阅 {reviewedCount} / {orderedReviewIds.length}
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              J / K 切换块 · Space 审阅
+            </span>
+          </div>
+          <div
+            aria-hidden="true"
+            className="flex h-1.5 w-full items-center gap-1"
+          >
+            {orderedReviewIds.map((reviewId) => {
+              const reviewed = isItemReviewed(reviewId);
+              return (
+                <span
+                  key={reviewId}
+                  data-segment-state={
+                    reviewed
+                      ? ReviewSegmentState.REVIEWED
+                      : ReviewSegmentState.PENDING
+                  }
+                  className="review-energy-segment h-full flex-1 rounded-full"
+                />
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
       {sections.length > 1 ? (
         <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface-subtle px-2.5 py-2 text-xs">
           <span className="mr-1 font-medium text-muted-foreground tabular-nums">
@@ -389,15 +597,9 @@ export function DiffViewer({
         </div>
       ) : null}
 
-      {sections.map((section) => {
+      {sectionHunks.map(({ section, hunks }) => {
         const isCollapsed = collapsed.has(section.path);
         const language = detectLanguageFromPath(section.path);
-        const visibleLines = section.lines.filter(
-          (line) =>
-            line.kind !== DiffLineKind.META ||
-            Boolean(reviewDetailByLine.get(line.globalIndex)) ||
-            Boolean(legacyReviewByLine.get(line.globalIndex)),
-        );
 
         return (
           <section
@@ -448,100 +650,109 @@ export function DiffViewer({
 
             <Collapsible open={!isCollapsed}>
               <div className="overflow-x-auto font-mono text-xs leading-5">
-                {visibleLines.map((line) => {
-                  const detail = reviewDetailByLine.get(line.globalIndex);
-                  const legacyPath = legacyReviewByLine.get(line.globalIndex);
-                  const reviewId = detail?.id ?? legacyPath;
-                  const reviewed = reviewId ? isItemReviewed(reviewId) : false;
-
-                  if (
-                    line.kind === DiffLineKind.HUNK ||
-                    line.kind === DiffLineKind.META
-                  ) {
-                    return (
-                      <div
-                        key={line.globalIndex}
-                        data-line={line.globalIndex}
-                        className={cn(
-                          'flex items-center justify-between gap-2 border-y border-border/60 px-2.5 py-1 text-[11px]',
-                          line.kind === DiffLineKind.HUNK
-                            ? 'bg-surface-muted/70 font-medium text-accent'
-                            : 'bg-surface-subtle text-muted-foreground',
-                        )}
-                      >
-                        <span className="truncate whitespace-pre">
-                          {line.content}
-                        </span>
-                        {reviewable && reviewId ? (
-                          <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded border border-border bg-surface px-2 py-0.5 text-[11px] font-sans font-medium text-foreground">
-                            <input
-                              type="checkbox"
-                              className="accent-primary"
-                              aria-label={`审阅 ${detail?.path ?? legacyPath ?? section.path} ${detail?.header ?? '文件'}`}
-                              disabled={Boolean(pendingReviewId)}
-                              checked={reviewed}
-                              onChange={() => onToggleReview(reviewId)}
-                            />
-                            <span>{reviewed ? '已审阅' : '审阅'}</span>
-                          </label>
-                        ) : null}
-                      </div>
-                    );
-                  }
-
-                  const highlightedHtml =
-                    language && line.content
-                      ? highlightCode(line.content, language)
-                      : null;
-
+                {hunks.map((hunk) => {
+                  const reviewed = hunk.reviewId
+                    ? isItemReviewed(hunk.reviewId)
+                    : false;
+                  const isActiveHunk = activeHunkId === hunk.id;
                   return (
                     <div
-                      key={line.globalIndex}
-                      data-line={line.globalIndex}
-                      className={cn(
-                        'grid grid-cols-[2.75rem_2.75rem_1.25rem_minmax(0,1fr)] items-start whitespace-pre',
-                        line.kind === DiffLineKind.ADD
-                          ? 'bg-success-surface/75 text-foreground'
-                          : line.kind === DiffLineKind.REMOVE
-                            ? 'bg-destructive-surface/75 text-foreground'
-                            : 'text-foreground',
-                      )}
+                      key={hunk.id}
+                      data-hunk-id={hunk.id}
+                      data-hunk-reviewed={reviewed ? 'true' : 'false'}
+                      data-hunk-active={isActiveHunk ? 'true' : undefined}
+                      className="diff-hunk-group"
                     >
-                      <span
-                        aria-hidden="true"
-                        className="select-none border-r border-border/50 px-1.5 py-0.5 text-right text-[11px] text-muted-foreground tabular-nums"
-                      >
-                        {line.oldNumber ?? ''}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className="select-none border-r border-border/50 px-1.5 py-0.5 text-right text-[11px] text-muted-foreground tabular-nums"
-                      >
-                        {line.newNumber ?? ''}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'select-none py-0.5 text-center font-semibold',
-                          line.kind === DiffLineKind.ADD
-                            ? 'text-success'
-                            : line.kind === DiffLineKind.REMOVE
-                              ? 'text-destructive'
-                              : 'text-muted-foreground',
-                        )}
-                      >
-                        {line.prefix}
-                      </span>
-                      {highlightedHtml !== null ? (
-                        <span
-                          className="hljs px-1.5 py-0.5"
-                          dangerouslySetInnerHTML={{ __html: highlightedHtml }}
-                        />
-                      ) : (
-                        <span className="px-1.5 py-0.5">
-                          {line.content || ' '}
-                        </span>
-                      )}
+                      {hunk.header ? (
+                        <div
+                          data-line={hunk.header.globalIndex}
+                          className={cn(
+                            'flex items-center justify-between gap-2 border-y border-border/60 px-2.5 py-1 text-[11px]',
+                            hunk.header.kind === DiffLineKind.HUNK
+                              ? 'bg-surface-muted/70 font-medium text-accent'
+                              : 'bg-surface-subtle text-muted-foreground',
+                          )}
+                        >
+                          <span className="truncate whitespace-pre">
+                            {hunk.header.content}
+                          </span>
+                          {reviewable && hunk.reviewId ? (
+                            <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded border border-border bg-surface px-2 py-0.5 text-[11px] font-sans font-medium text-foreground">
+                              <input
+                                type="checkbox"
+                                className="accent-primary"
+                                aria-label={
+                                  hunk.reviewLabel ?? `审阅 ${section.path}`
+                                }
+                                disabled={Boolean(pendingReviewId)}
+                                checked={reviewed}
+                                onChange={() => onToggleReview(hunk.reviewId!)}
+                              />
+                              <span>{reviewed ? '已审阅' : '审阅'}</span>
+                            </label>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {hunk.body.map((line) => {
+                        const highlightedHtml =
+                          language && line.content
+                            ? highlightCode(line.content, language)
+                            : null;
+
+                        return (
+                          <div
+                            key={line.globalIndex}
+                            data-line={line.globalIndex}
+                            className={cn(
+                              'grid grid-cols-[2.75rem_2.75rem_1.25rem_minmax(0,1fr)] items-start whitespace-pre',
+                              line.kind === DiffLineKind.ADD
+                                ? 'bg-success-surface/75 text-foreground'
+                                : line.kind === DiffLineKind.REMOVE
+                                  ? 'bg-destructive-surface/75 text-foreground'
+                                  : 'text-foreground',
+                            )}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="select-none border-r border-border/50 px-1.5 py-0.5 text-right text-[11px] text-muted-foreground tabular-nums"
+                            >
+                              {line.oldNumber ?? ''}
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className="select-none border-r border-border/50 px-1.5 py-0.5 text-right text-[11px] text-muted-foreground tabular-nums"
+                            >
+                              {line.newNumber ?? ''}
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                'select-none py-0.5 text-center font-semibold',
+                                line.kind === DiffLineKind.ADD
+                                  ? 'text-success'
+                                  : line.kind === DiffLineKind.REMOVE
+                                    ? 'text-destructive'
+                                    : 'text-muted-foreground',
+                              )}
+                            >
+                              {line.prefix}
+                            </span>
+                            {highlightedHtml !== null ? (
+                              <span
+                                className="hljs px-1.5 py-0.5"
+                                dangerouslySetInnerHTML={{
+                                  __html: highlightedHtml,
+                                }}
+                              />
+                            ) : (
+                              <span className="px-1.5 py-0.5">
+                                {line.content || ' '}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })}

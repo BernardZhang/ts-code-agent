@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, FileText, Folder } from 'lucide-react';
 import type { HTMLAttributes } from 'react';
+import { writeDraggedReferencePath } from '../../lib/drag-reference.js';
 import { cn } from '../../lib/utils.js';
 import { Badge } from '../ui/badge.js';
 
@@ -35,6 +36,7 @@ export interface FileTreeItemProps {
   badge?: string;
   addedLines?: number;
   removedLines?: number;
+  dragPath?: string;
   onToggle?: () => void;
   onSelect: () => void;
 }
@@ -48,6 +50,7 @@ export function FileTreeItem({
   badge,
   addedLines,
   removedLines,
+  dragPath,
   onToggle,
   onSelect,
 }: FileTreeItemProps) {
@@ -64,6 +67,12 @@ export function FileTreeItem({
       role="treeitem"
       aria-selected={selected}
       aria-expanded={isDirectory ? expanded : undefined}
+      draggable={Boolean(dragPath)}
+      onDragStart={
+        dragPath
+          ? (event) => writeDraggedReferencePath(event.dataTransfer, dragPath)
+          : undefined
+      }
       onClick={() => {
         if (isDirectory && onToggle) {
           onToggle();

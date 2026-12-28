@@ -220,6 +220,7 @@ function TreeSection({
                 isDirectory={directory}
                 expanded={dirOpen}
                 selected={node.path === selectedFile}
+                {...(!directory ? { dragPath: node.path } : {})}
                 {...(change ? { badge: CHANGE_BADGE[change.kind] } : {})}
                 {...(changed && change
                   ? { addedLines: change.added, removedLines: change.removed }

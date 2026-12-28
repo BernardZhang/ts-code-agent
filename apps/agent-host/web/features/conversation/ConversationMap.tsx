@@ -13,10 +13,35 @@ import {
   useAudioAnalyser,
 } from './use-audio-spectrum.js';
 
+export enum TurnSemantic {
+  CHAT = 'chat',
+  TOOL = 'tool',
+  CHANGE = 'change',
+  ALERT = 'alert',
+}
+
+const TURN_SEMANTIC_LABEL: Partial<Record<TurnSemantic, string>> = {
+  [TurnSemantic.TOOL]: '含工具',
+  [TurnSemantic.CHANGE]: '含变更',
+  [TurnSemantic.ALERT]: '需关注',
+};
+
+function parseTurnSemantic(value: string | null | undefined): TurnSemantic {
+  if (
+    value === TurnSemantic.TOOL ||
+    value === TurnSemantic.CHANGE ||
+    value === TurnSemantic.ALERT
+  ) {
+    return value;
+  }
+  return TurnSemantic.CHAT;
+}
+
 interface IndexedTurnEntry {
   index: number;
   title: string;
   snippet: string;
+  semantic: TurnSemantic;
   topOffset: number;
   node: HTMLElement;
 }
@@ -43,57 +68,82 @@ function cleanText(node: HTMLElement, maxLen: number): string {
   return (node.textContent ?? '').trim().replace(/\s+/gu, ' ').slice(0, maxLen);
 }
 
+function getSemanticTintClass(semantic: TurnSemantic): string | null {
+  if (semantic === TurnSemantic.CHANGE) {
+    return 'bg-success/80';
+  }
+  if (semantic === TurnSemantic.ALERT) {
+    return 'bg-warning/85';
+  }
+  if (semantic === TurnSemantic.TOOL) {
+    return 'bg-accent/70';
+  }
+  return null;
+}
+
 function getTickClass(
   idx: number,
   active: number,
   hovered: number | null,
   isBookmarked: boolean,
+  semantic: TurnSemantic,
   isStreaming: boolean,
 ): string {
   const danceClass = isStreaming
     ? DANCE_CLASSES[idx % DANCE_CLASSES.length]
     : undefined;
+  const semanticTint = getSemanticTintClass(semantic);
 
   if (hovered !== null) {
     const dist = Math.abs(idx - hovered);
     if (dist === 0) {
-      return 'h-[2.5px] w-6 bg-foreground';
+      return cn('h-[2.5px] w-6', semanticTint ?? 'bg-foreground');
     }
     if (dist === 1) {
       return cn(
         'h-[2px] w-4',
-        isBookmarked ? 'bg-accent/80' : 'bg-muted-foreground/45',
+        isBookmarked
+          ? 'bg-accent/80'
+          : (semanticTint ?? 'bg-muted-foreground/45'),
       );
     }
     if (dist === 2) {
       return cn(
         'h-[2px] w-3',
-        isBookmarked ? 'bg-accent/70' : 'bg-muted-foreground/35',
+        isBookmarked
+          ? 'bg-accent/70'
+          : (semanticTint ?? 'bg-muted-foreground/35'),
       );
     }
     if (dist === 3) {
       return cn(
         'h-[2px] w-2',
-        isBookmarked ? 'bg-accent/60' : 'bg-muted-foreground/30',
+        isBookmarked
+          ? 'bg-accent/60'
+          : (semanticTint ?? 'bg-muted-foreground/30'),
       );
     }
     return cn(
       'h-[2px] w-1.5',
-      isBookmarked ? 'bg-accent/50' : 'bg-muted-foreground/25',
+      isBookmarked
+        ? 'bg-accent/50'
+        : (semanticTint ?? 'bg-muted-foreground/25'),
     );
   }
 
-  // Default state: uniform short bars; only color distinguishes active/nearby vs others.
+  // Default state: uniform short bars; semantic tint or active state highlights key turns.
   const isNearActive = Math.abs(idx - active) <= 1;
   return cn(
     'h-[2px] w-2.5',
     isBookmarked
       ? 'bg-accent/80'
-      : idx === active
-        ? 'bg-foreground/75'
-        : isNearActive
-          ? 'bg-foreground/45'
-          : 'bg-muted-foreground/30',
+      : semanticTint
+        ? semanticTint
+        : idx === active
+          ? 'bg-foreground/75'
+          : isNearActive
+            ? 'bg-foreground/45'
+            : 'bg-muted-foreground/30',
     danceClass,
   );
 }
@@ -153,11 +203,18 @@ export function ConversationMap({
         const topOffset =
           node.getBoundingClientRect().top - scrollerTop + scroller.scrollTop;
 
+        const semantic = parseTurnSemantic(
+          node
+            .closest<HTMLElement>('[data-turn-semantic]')
+            ?.getAttribute('data-turn-semantic'),
+        );
+
         if (attr === 'user') {
           next.push({
             index: next.length,
             title: cleanText(node, 64) || '我的消息',
             snippet: '',
+            semantic,
             topOffset,
             node,
           });
@@ -166,6 +223,9 @@ export function ConversationMap({
           const last = next.at(-1);
           if (last && !last.snippet) {
             last.snippet = snippet;
+            if (last.semantic === TurnSemantic.CHAT) {
+              last.semantic = semantic;
+            }
           } else if (last) {
             last.snippet = `${last.snippet} ${snippet}`.slice(0, 160);
           } else {
@@ -173,6 +233,7 @@ export function ConversationMap({
               index: next.length,
               title: 'Code Agent 回复',
               snippet,
+              semantic,
               topOffset,
               node,
             });
@@ -347,9 +408,17 @@ export function ConversationMap({
                   barRefs.current[idx] = el;
                 }}
                 aria-hidden="true"
+                data-turn-semantic={entry.semantic}
                 className={cn(
                   'map-bar-tick block rounded-full',
-                  getTickClass(idx, active, hovered, isBookmarked, isStreaming),
+                  getTickClass(
+                    idx,
+                    active,
+                    hovered,
+                    isBookmarked,
+                    entry.semantic,
+                    isStreaming,
+                  ),
                 )}
               />
             </button>
@@ -391,8 +460,15 @@ export function ConversationMap({
               onClick={() => jumpTo(focusIdx)}
               className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-ring"
             >
-              <div className="line-clamp-1 text-sm font-semibold text-foreground">
-                {focusedEntry.title}
+              <div className="flex items-center gap-2">
+                <div className="line-clamp-1 text-sm font-semibold text-foreground">
+                  {focusedEntry.title}
+                </div>
+                {TURN_SEMANTIC_LABEL[focusedEntry.semantic] ? (
+                  <span className="shrink-0 rounded-full border border-border bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    {TURN_SEMANTIC_LABEL[focusedEntry.semantic]}
+                  </span>
+                ) : null}
               </div>
               {focusedEntry.snippet ? (
                 <p className="mt-1.5 mb-0 line-clamp-3 text-xs leading-relaxed text-muted-foreground">
