@@ -16,6 +16,7 @@ import {
 import type { ConversationClient } from '../api/conversation-client.js';
 import { createFakeHostClient } from '../api/fake-host-client.js';
 import { ConversationWorkbench, WorkbenchProvider } from './index.js';
+import { WorkbenchAmbientState } from './workbench-ambient.js';
 
 afterEach(() => {
   cleanup();
@@ -160,7 +161,10 @@ describe('ConversationWorkbench integration', () => {
       subscribeList: vi.fn().mockReturnValue(() => {}),
       subscribe: vi.fn((_id, _streamId, _afterSeq, receive) => {
         receive({
+          version: CONVERSATION_CONTRACT_VERSION,
           kind: FrameKind.EVENTS,
+          hostId,
+          conversationId: convId,
           streamId,
           events: [],
         });
@@ -229,16 +233,20 @@ describe('ConversationWorkbench integration', () => {
     expect(
       screen.getByRole('tab', { name: '文件' }).getAttribute('aria-selected'),
     ).toBe('true');
-    await user.click(screen.getByRole('button', { name: '@README.md' }));
+    const readmeRefButton = screen.getByRole('button', { name: '@README.md' });
+    await user.click(readmeRefButton);
     expect(
       screen
         .getByRole('tab', { name: 'README.md' })
         .getAttribute('aria-selected'),
     ).toBe('true');
+    expect(readmeRefButton.getAttribute('data-evidence-active')).toBe('true');
+    expect(container.querySelector('[data-spotlight="active"]')).not.toBeNull();
     expect(screen.getAllByRole('tablist')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: '收起文件树' }));
     expect(screen.queryByRole('tree')).toBeNull();
     await user.click(screen.getByRole('tab', { name: '变更' }));
+    expect(readmeRefButton.getAttribute('data-evidence-active')).toBeNull();
     await user.click(screen.getByRole('button', { name: '收起右侧面板' }));
     await user.click(screen.getByRole('button', { name: '展开右侧面板' }));
     expect(
@@ -255,6 +263,156 @@ describe('ConversationWorkbench integration', () => {
     ).toBeNull();
     await user.click(screen.getByRole('button', { name: '切换宽屏检查器' }));
     expect(screen.getByRole('button', { name: '最大化检查器' })).toBeTruthy();
+    const ambientRibbon = container.querySelector('.workbench-ambient-ribbon');
+    expect(ambientRibbon?.getAttribute('data-ambient-state')).toBe(
+      WorkbenchAmbientState.IDLE,
+    );
+    expect(container.querySelectorAll('[style]').length).toBe(0);
+  });
+
+  it('reflects running turn status on the ambient ribbon and resets to idle when navigating away', async () => {
+    const user = userEvent.setup();
+    const convId = '11111111-1111-4111-8111-111111111112';
+    const turnId = '22222222-2222-4222-8222-222222222223';
+    const streamId = '33333333-3333-4333-8333-333333333334';
+    const hostId = '44444444-4444-4444-8444-444444444445';
+
+    const fakeHost = createFakeHostClient({
+      overview: {
+        taskIds: [],
+        tasks: [],
+        canStart: true,
+        canVerify: true,
+        workspace: { mode: WorkspaceMode.DIRECTORY, path: '/work/demo' },
+        workspaceIdentity: 'ws-demo-1',
+        workspaceUnavailable: false,
+      },
+      models: { models: ['qwen3:8b'], defaultModel: 'qwen3:8b' },
+    });
+
+    const runningSnapshot: ConversationSnapshot = {
+      version: CONVERSATION_CONTRACT_VERSION,
+      hostId,
+      streamId,
+      seq: 1,
+      conversation: {
+        conversationId: convId,
+        projectId: null,
+        title: '执行测试',
+        executionMode: ExecutionMode.ISOLATED_REVIEW,
+        configRevision: 0,
+        workspaceIdentity: 'ws-demo-1',
+        updatedAt: 2,
+        current: null,
+        active: { turnId, status: TurnStatus.RUNNING },
+        writable: true,
+      },
+      turns: [],
+      nextBefore: null,
+    };
+
+    const conversationClient: ConversationClient = {
+      list: vi.fn().mockResolvedValue({
+        conversations: [runningSnapshot.conversation],
+        nextCursor: null,
+      }),
+      create: vi.fn().mockResolvedValue(runningSnapshot.conversation),
+      get: vi.fn().mockResolvedValue(runningSnapshot),
+      start: vi.fn(),
+      action: vi.fn(),
+      cancel: vi.fn(),
+      references: vi
+        .fn()
+        .mockResolvedValue({ paths: [], nextCursor: null, truncated: false }),
+      validation: vi.fn().mockResolvedValue({ output: '' }),
+      subscribeList: vi.fn().mockReturnValue(() => {}),
+      subscribe: vi.fn((_id, _streamId, _afterSeq, receive) => {
+        receive({
+          version: CONVERSATION_CONTRACT_VERSION,
+          kind: FrameKind.EVENTS,
+          hostId,
+          conversationId: convId,
+          streamId,
+          events: [],
+        });
+        return () => {};
+      }),
+    };
+
+    history.replaceState(null, '', `?conversation=${convId}`);
+    const { container } = render(
+      <WorkbenchProvider
+        host={fakeHost.client}
+        conversationClient={conversationClient}
+        isDesktop={false}
+      >
+        <ConversationWorkbench />
+      </WorkbenchProvider>,
+    );
+
+    const ribbon = container.querySelector('.workbench-ambient-ribbon');
+    await waitFor(() => {
+      expect(ribbon?.getAttribute('data-ambient-state')).toBe(
+        WorkbenchAmbientState.RUNNING,
+      );
+    });
+
+    await user.click(screen.getByRole('button', { name: '新建会话' }));
+    await waitFor(() => {
+      expect(ribbon?.getAttribute('data-ambient-state')).toBe(
+        WorkbenchAmbientState.IDLE,
+      );
+    });
+    expect(container.querySelectorAll('[style]').length).toBe(0);
+  });
+
+  it('shows AGENT_UI_WORKSPACE startup guidance on web when no workspace is configured', async () => {
+    const fakeHost = createFakeHostClient({
+      overview: {
+        taskIds: [],
+        tasks: [],
+        canStart: false,
+        canVerify: false,
+        workspace: null,
+        workspaceIdentity: null,
+        workspaceUnavailable: false,
+      },
+      models: { models: ['qwen3:8b'], defaultModel: 'qwen3:8b' },
+    });
+
+    const conversationClient: ConversationClient = {
+      list: vi.fn().mockResolvedValue({ conversations: [], nextCursor: null }),
+      create: vi.fn(),
+      get: vi.fn(),
+      start: vi.fn(),
+      action: vi.fn(),
+      cancel: vi.fn(),
+      references: vi
+        .fn()
+        .mockResolvedValue({ paths: [], nextCursor: null, truncated: false }),
+      validation: vi.fn().mockResolvedValue({ output: '' }),
+      subscribeList: vi.fn().mockReturnValue(() => {}),
+      subscribe: vi.fn().mockReturnValue(() => {}),
+    };
+
+    const { container } = render(
+      <WorkbenchProvider
+        host={fakeHost.client}
+        conversationClient={conversationClient}
+        isDesktop={false}
+      >
+        <ConversationWorkbench />
+      </WorkbenchProvider>,
+    );
+
+    expect(
+      await screen.findByText(
+        /AGENT_UI_WORKSPACE=\/path\/to\/repo pnpm agent-ui:web/,
+      ),
+    ).toBeTruthy();
+    expect(
+      (screen.getByLabelText('消息') as HTMLTextAreaElement).disabled,
+    ).toBe(true);
     expect(container.querySelectorAll('[style]').length).toBe(0);
   });
 });

@@ -48,11 +48,18 @@ function formatShellCommand(argv: readonly string[]): string {
 export interface TurnEvidenceProps {
   snapshot: ConversationSnapshot;
   item: TurnItem;
+  activeSelection?: Selection | null;
   open: (selection: Selection) => void;
   act: (input: ActionInput) => void;
 }
 
-export function TurnEvidence({ snapshot, item, open, act }: TurnEvidenceProps) {
+export function TurnEvidence({
+  snapshot,
+  item,
+  activeSelection,
+  open,
+  act,
+}: TurnEvidenceProps) {
   const { current, active, executionMode, writable } = snapshot.conversation;
   if (!current || !('candidateId' in item.data)) {
     return null;
@@ -68,9 +75,16 @@ export function TurnEvidence({ snapshot, item, open, act }: TurnEvidenceProps) {
   };
 
   switch (item.kind) {
-    case TurnItemKind.CHANGE:
+    case TurnItemKind.CHANGE: {
+      const isChangeCardActive =
+        activeSelection?.tab === InspectorTab.DIFF &&
+        activeSelection.item?.itemId === item.itemId &&
+        !activeSelection.path;
       return (
-        <Card className="border-border bg-surface-subtle">
+        <Card
+          data-evidence-active={isChangeCardActive ? 'true' : undefined}
+          className="border-border bg-surface-subtle transition-colors"
+        >
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-3.5 py-2.5">
             <div className="flex min-w-0 items-center gap-2">
               <FileDiff
@@ -105,31 +119,40 @@ export function TurnEvidence({ snapshot, item, open, act }: TurnEvidenceProps) {
           {item.data.files.length > 0 ? (
             <CardContent className="border-t border-border px-2 py-1.5">
               <div className="flex flex-col gap-0.5">
-                {item.data.files.map((file) => (
-                  <button
-                    key={file.path}
-                    type="button"
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left font-mono text-xs transition-colors hover:bg-surface-muted"
-                    onClick={() =>
-                      open({ tab: InspectorTab.DIFF, item, path: file.path })
-                    }
-                  >
-                    <span className="flex-1 truncate text-foreground">
-                      {file.path}
-                    </span>
-                    <span className="text-success">
-                      {file.added === null ? '—' : `+${file.added}`}
-                    </span>
-                    <span className="text-destructive">
-                      {file.removed === null ? '—' : `−${file.removed}`}
-                    </span>
-                  </button>
-                ))}
+                {item.data.files.map((file) => {
+                  const isFileActive =
+                    activeSelection?.tab === InspectorTab.DIFF &&
+                    activeSelection.path === file.path &&
+                    (!activeSelection.item ||
+                      activeSelection.item.itemId === item.itemId);
+                  return (
+                    <button
+                      key={file.path}
+                      type="button"
+                      data-evidence-active={isFileActive ? 'true' : undefined}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left font-mono text-xs transition-colors hover:bg-surface-muted"
+                      onClick={() =>
+                        open({ tab: InspectorTab.DIFF, item, path: file.path })
+                      }
+                    >
+                      <span className="flex-1 truncate text-foreground">
+                        {file.path}
+                      </span>
+                      <span className="text-success">
+                        {file.added === null ? '—' : `+${file.added}`}
+                      </span>
+                      <span className="text-destructive">
+                        {file.removed === null ? '—' : `−${file.removed}`}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </CardContent>
           ) : null}
         </Card>
       );
+    }
 
     case TurnItemKind.WRITE: {
       const { checkpointId, writtenPaths, conflictPath } = item.data;

@@ -6,6 +6,7 @@ import { useState } from 'react';
 import {
   Badge,
   Button,
+  Collapsible,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -288,6 +289,31 @@ describe('P1 UI primitives and AI elements (CSP-safe)', () => {
 
     fireEvent.doubleClick(handle);
     expect(onChange).toHaveBeenCalledWith(272);
+    assertNoInlineStyles(container);
+  });
+
+  it('Collapsible toggles data-open, aria-hidden, and inert without inline styles', () => {
+    const { container, rerender } = render(
+      <Collapsible open={false}>
+        <button type="button">折叠内部按钮</button>
+      </Collapsible>,
+    );
+
+    const panel = container.querySelector('.collapsible-panel');
+    expect(panel).not.toBeNull();
+    expect(panel?.getAttribute('data-open')).toBe('false');
+    expect(panel?.getAttribute('aria-hidden')).toBe('true');
+    expect(panel?.hasAttribute('inert')).toBe(true);
+    assertNoInlineStyles(container);
+
+    rerender(
+      <Collapsible open={true}>
+        <button type="button">折叠内部按钮</button>
+      </Collapsible>,
+    );
+    expect(panel?.getAttribute('data-open')).toBe('true');
+    expect(panel?.getAttribute('aria-hidden')).toBe('false');
+    expect(panel?.hasAttribute('inert')).toBe(false);
     assertNoInlineStyles(container);
   });
 });

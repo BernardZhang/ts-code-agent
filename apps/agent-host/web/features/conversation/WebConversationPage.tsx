@@ -138,6 +138,7 @@ export interface WebConversationPageProps {
   onSelectInspector: (value: Selection | null) => void;
   onConnectionChange?: (connected: boolean) => void;
   onMetaChange?: (meta: { title: string; writable: boolean }) => void;
+  onActiveTurnStatusChange?: (status: TurnStatus | null) => void;
 }
 
 export function WebConversationPage({
@@ -147,6 +148,7 @@ export function WebConversationPage({
   onSelectInspector,
   onConnectionChange,
   onMetaChange,
+  onActiveTurnStatusChange,
 }: WebConversationPageProps) {
   const {
     host,
@@ -171,7 +173,10 @@ export function WebConversationPage({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    onSelectInspector(value);
+    onSelectInspector({
+      ...value,
+      spotlightToken: value.spotlightToken ?? crypto.randomUUID(),
+    });
   };
   const closeInspector = () => {
     onSelectInspector(null);
@@ -337,6 +342,14 @@ export function WebConversationPage({
   }, [cache, client, id, streamId, generation]);
 
   const active = snapshot?.conversation.active ?? null;
+  const activeTurnStatus = active?.status ?? null;
+
+  useEffect(() => {
+    onActiveTurnStatusChange?.(activeTurnStatus);
+    return () => {
+      onActiveTurnStatusChange?.(null);
+    };
+  }, [activeTurnStatus, onActiveTurnStatusChange]);
 
   const latestAssistantReply = useMemo(() => {
     if (!snapshot) {
@@ -624,25 +637,34 @@ export function WebConversationPage({
                         <Message key={item.itemId} role={MessageRole.USER}>
                           {item.data.references.length > 0 ? (
                             <div className="mb-1.5 flex flex-wrap gap-1.5">
-                              {item.data.references.map((refPath) => (
-                                <button
-                                  key={refPath}
-                                  type="button"
-                                  onClick={() =>
-                                    openInspector({
-                                      tab: InspectorTab.FILES,
-                                      path: refPath,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-subtle px-2 py-0.5 font-mono text-[11px] text-accent transition-colors hover:bg-surface-muted"
-                                >
-                                  <FileCode2
-                                    aria-hidden="true"
-                                    className="h-3 w-3 shrink-0"
-                                  />
-                                  <span>@{refPath}</span>
-                                </button>
-                              ))}
+                              {item.data.references.map((refPath) => {
+                                const isActiveRef =
+                                  inspectorSelection?.tab ===
+                                    InspectorTab.FILES &&
+                                  inspectorSelection.path === refPath;
+                                return (
+                                  <button
+                                    key={refPath}
+                                    type="button"
+                                    data-evidence-active={
+                                      isActiveRef ? 'true' : undefined
+                                    }
+                                    onClick={() =>
+                                      openInspector({
+                                        tab: InspectorTab.FILES,
+                                        path: refPath,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-subtle px-2 py-0.5 font-mono text-[11px] text-accent transition-colors hover:bg-surface-muted"
+                                  >
+                                    <FileCode2
+                                      aria-hidden="true"
+                                      className="h-3 w-3 shrink-0"
+                                    />
+                                    <span>@{refPath}</span>
+                                  </button>
+                                );
+                              })}
                             </div>
                           ) : null}
                           <p className="m-0 whitespace-pre-wrap">
@@ -727,6 +749,7 @@ export function WebConversationPage({
                         key={item.itemId}
                         snapshot={snapshot}
                         item={item}
+                        activeSelection={inspectorSelection}
                         open={openInspector}
                         act={(input) => void act(turn.turnId, input)}
                       />

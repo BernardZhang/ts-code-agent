@@ -12,6 +12,7 @@ import {
   TurnItemStatus,
   type TurnItem,
 } from '../../../src/ui-contract.js';
+import { Collapsible } from '../../components/ui/index.js';
 import { cn } from '../../lib/utils.js';
 
 export type ToolTurnItem = Extract<TurnItem, { kind: TurnItemKind.TOOL }>;
@@ -152,17 +153,21 @@ function SingleToolRow({ item }: { item: ToolTurnItem }) {
           )
         ) : null}
       </button>
-      {hasDetails && open ? (
-        <div className="space-y-1 border-t border-border/70 bg-surface px-3 py-2 font-mono text-[11px] text-muted-foreground">
-          {item.data.paths.length > 0 ? (
-            <div className="break-all">路径：{item.data.paths.join('、')}</div>
-          ) : null}
-          {item.data.errorCode ? (
-            <div className="text-destructive">
-              错误码：{item.data.errorCode}
-            </div>
-          ) : null}
-        </div>
+      {hasDetails ? (
+        <Collapsible open={open}>
+          <div className="space-y-1 border-t border-border/70 bg-surface px-3 py-2 font-mono text-[11px] text-muted-foreground">
+            {item.data.paths.length > 0 ? (
+              <div className="break-all">
+                路径：{item.data.paths.join('、')}
+              </div>
+            ) : null}
+            {item.data.errorCode ? (
+              <div className="text-destructive">
+                错误码：{item.data.errorCode}
+              </div>
+            ) : null}
+          </div>
+        </Collapsible>
       ) : null}
     </div>
   );
@@ -236,7 +241,7 @@ export function ToolTimeline({ items }: ToolTimelineProps) {
         )}
       </button>
 
-      {open ? (
+      <Collapsible open={open}>
         <ol className="m-0 list-none space-y-1 border-t border-border/70 bg-surface px-3 py-2">
           {items.map((item) => (
             <li
@@ -264,7 +269,7 @@ export function ToolTimeline({ items }: ToolTimelineProps) {
             </li>
           ))}
         </ol>
-      ) : null}
+      </Collapsible>
     </section>
   );
 }

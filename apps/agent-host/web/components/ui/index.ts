@@ -1,5 +1,6 @@
 export { Badge, badgeVariants, type BadgeProps } from './badge.js';
 export { Button, buttonVariants, type ButtonProps } from './button.js';
+export { Collapsible, type CollapsibleProps } from './collapsible.js';
 export {
   Card,
   CardContent,

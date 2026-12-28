@@ -70,12 +70,60 @@ describe('DiffViewer', () => {
     await user.click(checkbox);
     expect(onToggleReview).toHaveBeenCalledWith('hunk-a-1');
 
-    await user.click(screen.getByRole('button', { name: /src\/b\.ts/ }));
-    expect(container.textContent).not.toContain('export const created = true;');
+    const fileBToggle = screen.getByRole('button', { name: /src\/b\.ts/ });
+    const fileBSection = fileBToggle.closest('section');
+    const fileBPanel = fileBSection?.querySelector('.collapsible-panel');
+    await user.click(fileBToggle);
+    expect(fileBToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(fileBPanel?.getAttribute('data-open')).toBe('false');
+    expect(fileBPanel?.hasAttribute('inert')).toBe(true);
 
     await user.click(screen.getByRole('button', { name: /^b\.ts/ }));
     expect(onJumpToLine).toHaveBeenCalledWith(9);
+    expect(fileBToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(fileBPanel?.getAttribute('data-open')).toBe('true');
+    expect(fileBPanel?.hasAttribute('inert')).toBe(false);
     expect(container.textContent).toContain('export const created = true;');
+    expect(container.querySelectorAll('[style]').length).toBe(0);
+  });
+
+  it('auto-expands and spotlights a targeted file card when spotlightPath and spotlightToken are provided', async () => {
+    const user = userEvent.setup();
+    const { container, rerender } = render(
+      <DiffViewer
+        patch={SAMPLE_PATCH}
+        files={[
+          { path: 'src/a.ts', kind: ChangeKind.MODIFY, start: 0, end: 9 },
+          { path: 'src/b.ts', kind: ChangeKind.ADD, start: 9, end: 15 },
+        ]}
+        reviewable={false}
+        pendingReviewId={null}
+        onToggleReview={vi.fn()}
+      />,
+    );
+
+    const fileBToggle = screen.getByRole('button', { name: /src\/b\.ts/ });
+    const fileBSection = fileBToggle.closest('section');
+    await user.click(fileBToggle);
+    expect(fileBToggle.getAttribute('aria-expanded')).toBe('false');
+
+    rerender(
+      <DiffViewer
+        patch={SAMPLE_PATCH}
+        files={[
+          { path: 'src/a.ts', kind: ChangeKind.MODIFY, start: 0, end: 9 },
+          { path: 'src/b.ts', kind: ChangeKind.ADD, start: 9, end: 15 },
+        ]}
+        reviewable={false}
+        pendingReviewId={null}
+        onToggleReview={vi.fn()}
+        spotlightPath="src/b.ts"
+        spotlightToken="tok-1"
+      />,
+    );
+
+    expect(fileBToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(fileBSection?.getAttribute('data-spotlight')).toBe('active');
     expect(container.querySelectorAll('[style]').length).toBe(0);
   });
 });

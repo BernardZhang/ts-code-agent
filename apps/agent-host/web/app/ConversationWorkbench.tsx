@@ -34,6 +34,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Collapsible,
   ResizeDirection,
   ResizeHandle,
   Select,
@@ -57,9 +58,13 @@ import {
 import { applyTheme, readInitialTheme, ThemeMode } from '../lib/theme.js';
 import { cn } from '../lib/utils.js';
 import { CommandPalette } from './CommandPalette.js';
+import { deriveWorkbenchAmbientState } from './workbench-ambient.js';
 import { useWorkbenchServices } from './WorkbenchProvider.js';
 
 const ROOT_GROUP_KEY = '__root__';
+
+const WEB_WORKSPACE_START_COMMAND =
+  'AGENT_UI_WORKSPACE=/path/to/repo pnpm agent-ui:web';
 
 const STARTER_PROMPTS = [
   '梳理当前仓库的目录结构与核心入口',
@@ -124,6 +129,9 @@ export function ConversationWorkbench() {
     useState<Selection | null>(null);
   const lastSelection = useRef<Selection>({ tab: InspectorTab.FILES });
   const [streamConnected, setStreamConnected] = useState(true);
+  const [activeTurnStatus, setActiveTurnStatus] = useState<TurnStatus | null>(
+    null,
+  );
   const [conversationMeta, setConversationMeta] = useState<{
     id: string;
     title: string;
@@ -233,6 +241,7 @@ export function ConversationWorkbench() {
   function navigate(next: string, project: string | null) {
     setId(next);
     setProjectId(project);
+    setActiveTurnStatus(null);
     lastSelection.current = { tab: InspectorTab.FILES };
     setInspectorSelection(null);
     setError('');
@@ -302,6 +311,7 @@ export function ConversationWorkbench() {
         <div className="group flex items-center justify-between gap-1 rounded-md px-1 py-1 hover:bg-surface-subtle">
           <button
             type="button"
+            aria-expanded={!collapsed}
             className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-medium text-foreground"
             onClick={() => toggleGroup(groupKey)}
           >
@@ -348,7 +358,7 @@ export function ConversationWorkbench() {
             ) : null}
           </div>
         </div>
-        {!collapsed ? (
+        <Collapsible open={!collapsed}>
           <div className="space-y-0.5 pl-4">
             {items.length === 0 ? (
               <p className="px-2 py-1 text-[11px] text-muted-foreground">
@@ -400,7 +410,7 @@ export function ConversationWorkbench() {
               })
             )}
           </div>
-        ) : null}
+        </Collapsible>
       </section>
     );
   };
@@ -416,6 +426,13 @@ export function ConversationWorkbench() {
       : id && !streamConnected
         ? { label: '重连中', variant: 'warning' as const }
         : { label: '已连接', variant: 'success' as const };
+
+  const ambientState = deriveWorkbenchAmbientState({
+    hasConnectionError: overview.isError || list.isError,
+    hasActiveConversation: Boolean(id),
+    streamConnected,
+    activeTurnStatus: id ? activeTurnStatus : null,
+  });
 
   const handleMetaChange = useCallback(
     (meta: { title: string; writable: boolean }) => {
@@ -442,7 +459,7 @@ export function ConversationWorkbench() {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-4 py-2">
+      <header className="relative flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <Button
             size="icon"
@@ -554,6 +571,11 @@ export function ConversationWorkbench() {
             <PanelRight />
           </Button>
         </div>
+        <div
+          aria-hidden="true"
+          data-ambient-state={ambientState}
+          className="workbench-ambient-ribbon"
+        />
       </header>
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -647,6 +669,7 @@ export function ConversationWorkbench() {
             onSelectInspector={selectInspector}
             onConnectionChange={setStreamConnected}
             onMetaChange={handleMetaChange}
+            onActiveTurnStatusChange={setActiveTurnStatus}
           />
         ) : (
           <main className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto p-6">
@@ -687,6 +710,26 @@ export function ConversationWorkbench() {
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
+                {!isDesktop &&
+                !activeWorkspace &&
+                !overview.isPending &&
+                !overview.isError ? (
+                  <div
+                    role="status"
+                    className="space-y-1.5 rounded-lg border border-warning/40 bg-warning-surface px-3 py-2.5 text-xs text-foreground"
+                  >
+                    <p className="m-0 font-medium text-warning">
+                      Web 端尚未授权默认工作区
+                    </p>
+                    <p className="m-0 text-muted-foreground">
+                      Web 端通过本机 Host
+                      在显式授权的目录内读写文件。请在终端通过环境变量指定项目路径后重启：
+                    </p>
+                    <pre className="m-0 overflow-x-auto rounded border border-border bg-surface px-2.5 py-1.5 font-mono text-[11px] text-foreground">
+                      <code>{WEB_WORKSPACE_START_COMMAND}</code>
+                    </pre>
+                  </div>
+                ) : null}
                 <p className="m-0 rounded-md border border-border bg-surface-subtle px-3 py-2 text-xs text-muted-foreground">
                   {effectiveMode === ExecutionMode.DIRECT
                     ? '直写模式：修改将直接写入工作区，并支持一键撤销本轮与自动验证。'
@@ -697,7 +740,7 @@ export function ConversationWorkbench() {
                     <button
                       key={starter}
                       type="button"
-                      disabled={creating}
+                      disabled={creating || !activeWorkspace}
                       onClick={() => setText(starter)}
                       className="flex items-center gap-2 rounded-lg border border-border bg-surface-subtle px-3 py-2 text-left text-xs text-foreground transition-colors hover:border-border-strong hover:bg-surface-muted disabled:opacity-50"
                     >
@@ -714,8 +757,16 @@ export function ConversationWorkbench() {
                   value={text}
                   onChange={setText}
                   onSubmit={() => void create()}
-                  disabled={creating || Boolean(projectId && !settings.data)}
-                  placeholder="描述要完成的任务或问题…"
+                  disabled={
+                    creating ||
+                    !activeWorkspace ||
+                    Boolean(projectId && !settings.data)
+                  }
+                  placeholder={
+                    activeWorkspace
+                      ? '描述要完成的任务或问题…'
+                      : '请先配置工作区后再发起会话…'
+                  }
                   footer={
                     <>
                       <div className="flex items-center gap-2">
@@ -732,6 +783,7 @@ export function ConversationWorkbench() {
                         size="sm"
                         disabled={
                           creating ||
+                          !activeWorkspace ||
                           !text.trim() ||
                           Boolean(projectId && !settings.data)
                         }

@@ -1,9 +1,13 @@
 import { ChevronDown, ChevronRight, FileCode2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChangeKind } from '../../../src/workspace-contract.js';
-import { Badge } from '../../components/ui/index.js';
+import { Badge, Collapsible } from '../../components/ui/index.js';
 import { detectLanguageFromPath, highlightCode } from '../../lib/highlight.js';
 import { cn } from '../../lib/utils.js';
+
+export enum SpotlightState {
+  ACTIVE = 'active',
+}
 
 export interface DiffFileEntry {
   path: string;
@@ -252,6 +256,8 @@ export interface DiffViewerProps {
   reviewItemIds?: readonly string[] | undefined;
   reviewedItemIds?: readonly string[] | undefined;
   pendingReviewId: string | null;
+  spotlightPath?: string | null;
+  spotlightToken?: string | null;
   onToggleReview: (reviewId: string) => void;
   onJumpToLine?: (line: number) => void;
 }
@@ -264,6 +270,8 @@ export function DiffViewer({
   reviewItemIds,
   reviewedItemIds,
   pendingReviewId,
+  spotlightPath,
+  spotlightToken,
   onToggleReview,
   onJumpToLine,
 }: DiffViewerProps) {
@@ -274,6 +282,20 @@ export function DiffViewer({
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+
+  useEffect(() => {
+    if (!spotlightPath || !spotlightToken) {
+      return;
+    }
+    setCollapsed((prev) => {
+      if (!prev.has(spotlightPath)) {
+        return prev;
+      }
+      const next = new Set(prev);
+      next.delete(spotlightPath);
+      return next;
+    });
+  }, [spotlightPath, spotlightToken]);
 
   const reviewDetailByLine = useMemo(() => {
     const map = new Map<number, DiffReviewDetail>();
@@ -381,6 +403,12 @@ export function DiffViewer({
           <section
             key={section.path}
             data-line={section.start}
+            data-diff-file-path={section.path}
+            data-spotlight={
+              spotlightPath === section.path && spotlightToken
+                ? SpotlightState.ACTIVE
+                : undefined
+            }
             className="overflow-hidden rounded-lg border border-border bg-surface"
           >
             <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-subtle px-2.5 py-1.5 text-xs">
@@ -418,7 +446,7 @@ export function DiffViewer({
               </div>
             </div>
 
-            {!isCollapsed ? (
+            <Collapsible open={!isCollapsed}>
               <div className="overflow-x-auto font-mono text-xs leading-5">
                 {visibleLines.map((line) => {
                   const detail = reviewDetailByLine.get(line.globalIndex);
@@ -518,7 +546,7 @@ export function DiffViewer({
                   );
                 })}
               </div>
-            ) : null}
+            </Collapsible>
           </section>
         );
       })}

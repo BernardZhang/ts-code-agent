@@ -45,7 +45,9 @@ import { cn } from '../../lib/utils.js';
 import { ExplorerPanel } from '../explorer/ExplorerPanel.js';
 import { formatTabLabel } from '../explorer/patch-stats.js';
 import { useCandidateFilesQuery } from '../explorer/queries.js';
-import { DiffViewer } from './DiffViewer.js';
+import { DiffViewer, SpotlightState } from './DiffViewer.js';
+
+export { SpotlightState };
 
 export enum InspectorTab {
   DIFF = '变更',
@@ -75,6 +77,7 @@ export interface Selection {
   tab: InspectorTab;
   item?: TurnItem;
   path?: string;
+  spotlightToken?: string;
 }
 
 export interface InspectorProps {
@@ -171,7 +174,27 @@ function InspectorView({
   const [inspectorWidth, setInspectorWidth] = useState<number>(() =>
     readInspectorWidth(),
   );
+  const [activeSpotlightToken, setActiveSpotlightToken] = useState<
+    string | null
+  >(null);
   const panel = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const token = selection.spotlightToken;
+    if (!token || !selection.path) {
+      setActiveSpotlightToken(null);
+      return;
+    }
+    setActiveSpotlightToken(token);
+    const timer = window.setTimeout(() => {
+      setActiveSpotlightToken((currentToken) =>
+        currentToken === token ? null : currentToken,
+      );
+    }, 1200);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [selection.spotlightToken, selection.path, tab]);
 
   const task = useQuery<TaskDetail>({
     queryKey: queryKeys.inspectTask(taskId, snapshot.seq),
@@ -240,7 +263,7 @@ function InspectorView({
           ?.scrollIntoView({ block: 'start' });
       }
     }
-  }, [selection.path, diff, tab]);
+  }, [selection.path, selection.spotlightToken, diff, tab]);
 
   const validationItem =
     item?.kind === TurnItemKind.VALIDATION
@@ -404,7 +427,16 @@ function InspectorView({
             className="flex flex-col overflow-hidden"
           >
             {tab === InspectorTab.FILES ? (
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div
+                data-spotlight={
+                  selectedFile &&
+                  activeSpotlightToken !== null &&
+                  activeSpotlightToken === selection.spotlightToken
+                    ? SpotlightState.ACTIVE
+                    : undefined
+                }
+                className="flex min-h-0 flex-1 flex-col overflow-hidden"
+              >
                 <ExplorerPanel
                   client={host}
                   workspace={effectiveWorkspace}
@@ -439,6 +471,18 @@ function InspectorView({
                         reviewItemIds={taskDetail?.snapshot.reviewItemIds}
                         reviewedItemIds={taskDetail?.snapshot.reviewedItemIds}
                         pendingReviewId={pending}
+                        spotlightPath={
+                          activeSpotlightToken !== null &&
+                          activeSpotlightToken === selection.spotlightToken
+                            ? (selection.path ?? null)
+                            : null
+                        }
+                        spotlightToken={
+                          activeSpotlightToken !== null &&
+                          activeSpotlightToken === selection.spotlightToken
+                            ? activeSpotlightToken
+                            : null
+                        }
                         onToggleReview={(reviewId) => void toggle(reviewId)}
                         onJumpToLine={(line) => {
                           panel.current

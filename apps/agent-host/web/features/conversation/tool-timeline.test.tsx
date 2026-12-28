@@ -88,11 +88,17 @@ describe('ToolTimeline and groupTurnItems', () => {
     const toggle = screen.getByRole('button', {
       name: /已执行 2 个工具步骤/,
     });
+    const panel = container.querySelector('.collapsible-panel');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('src/a.ts')).toBeNull();
+    expect(panel?.getAttribute('data-open')).toBe('false');
+    expect(panel?.getAttribute('aria-hidden')).toBe('true');
+    expect(panel?.hasAttribute('inert')).toBe(true);
 
     await user.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(panel?.getAttribute('data-open')).toBe('true');
+    expect(panel?.getAttribute('aria-hidden')).toBe('false');
+    expect(panel?.hasAttribute('inert')).toBe(false);
     expect(screen.getByText('src/a.ts')).toBeTruthy();
     expect(screen.getByText('src/b.ts')).toBeTruthy();
     expect(container.querySelectorAll('[style]').length).toBe(0);
